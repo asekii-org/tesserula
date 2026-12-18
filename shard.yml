@@ -1,0 +1,31 @@
+name: tesserula
+version: 0.1.0
+
+authors:
+  - shpeckman
+
+description: |
+  An embeddable terminal drawn on the GPU and driven from Crystal: styled
+  text, cursor and editing, hyperlinks, sized text, glyphs, images and
+  smooth scrolling through a typed API instead of escape sequences.
+
+crystal: ">= 1.22.0"
+
+license: MIT
+
+dependencies:
+  unicode_width:
+    github: asekii-org/unicode_width
+    version: "~> 1.0"
+  gfxutil:
+    github: asekii-org/gfxutil
+    version: "~> 0.1.3"
+  fenestra:
+    github: asekii-org/fenestra
+    version: "~> 0.2.0"
+
+libraries:
+  freetype2: ">= 26.0"
+  harfbuzz: ">= 10.0"
+  fontconfig: ">= 2.16"
+  egl: ">= 1.5"
