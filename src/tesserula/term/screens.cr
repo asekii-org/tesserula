@@ -1,0 +1,228 @@
+module Tesserula
+  class Terminal
+    # Returns the kinds of status line (DECSSDT).
+    enum StatusLine
+      None
+      # The terminal's own; it takes no row here, so a host can show one.
+      Indicator
+      # A row below the screen to write on (`Terminal#write_status`).
+      Writable
+    end
+
+    # How deep `#update` blocks are nested.
+    @updating = 0
+
+    # Runs the block and shows all its changes in one frame, even when a frame
+    # is drawn meanwhile (synchronized output, mode 2026).
+    def update(& : self ->) : Nil
+      @updating += 1
+      begin
+        yield self
+      ensure
+        @updating -= 1
+        @notify.try &.call if @updating == 0
+      end
+    end
+
+    # :nodoc:
+    # Whether an `#update` holds back what is shown.
+    def updating? : Bool
+      @updating > 0
+    end
+
+    # Sets or resets *mode*, with what the change brings: `Mode::Origin` homes
+    # the cursor, `Mode::LeftRightMargins` off resets the margins,
+    # `Mode::AltScreen` is `#alternate_screen=`.
+    def set_mode(mode : Mode, on : Bool = true) : Nil
+      return if @modes[mode] == on
+      return self.alternate_screen = on if mode.alt_screen?
+      @modes[mode] = on
+      case mode
+      when .origin?             then @screen.move_to(0, 0)
+      when .reverse_video?      then damage
+      when .left_right_margins? then @screen.reset_margins unless on
+      when .page_coupling?      then show_page(@page) if on
+      end
+      touch
+    end
+
+    # Shows or hides the cursor (DECTCEM).
+    def cursor_visible=(on : Bool) : Bool
+      set_mode(Mode::CursorVisible, on)
+      on
+    end
+
+    # Returns whether the alternate screen shows.
+    def alternate_screen? : Bool
+      @modes[Mode::AltScreen]
+    end
+
+    # Shows the alternate screen, which has no history and starts blank, or
+    # goes back to the main one as it was, cursor included (mode 1049). Going
+    # back removes the alternate screen's images.
+    def alternate_screen=(on : Bool) : Bool
+      return on if on == @modes[Mode::AltScreen]
+      smooth_clear
+      leave_view
+      below = @pages[@page]
+      if on
+        below.save_cursor
+        @alt.cursor = below.cursor
+        @modes[Mode::AltScreen] = true
+        @alt.erase_display(Erase::All.value)
+      else
+        below.cursor = @alt.cursor
+        @modes[Mode::AltScreen] = false
+        below.restore_cursor
+        list = @alt.list
+        graphics.delete(&.list.same?(list))
+      end
+      @extra_cursors.clear
+      @screen = @on_status ? @status : main
+      @screen.break_cluster
+      damage
+      emit Event::PointerChanged.new(pointer_shape) unless @pointers.empty? && @alt_pointers.empty?
+      on
+    end
+
+    # Returns the page the cursor is on, from 0.
+    def page : Int32
+      @page
+    end
+
+    # Returns the page shown, from 0.
+    def shown_page : Int32
+      @shown
+    end
+
+    # Moves the cursor to page *n*, from 0 to one less than `Options#pages`,
+    # keeping its position or, with *home*, at the top left (NP, PP, PPA). The
+    # page shows when `Mode::PageCoupling` is set. Nothing on the alternate
+    # screen and the status line.
+    def go_to_page(n : Int32, *, home : Bool = false) : Nil
+      return if @modes[Mode::AltScreen] || @on_status
+      n = n.clamp(0, @options.pages.clamp(1, 6) - 1)
+      return if n == @page
+      cursor = @screen.cursor
+      @page = n
+      @screen = page_screen(n)
+      @screen.cursor = cursor
+      @screen.move_to(0, 0) if home
+      @screen.break_cluster
+      smooth_clear
+      show_page(n) if @modes[Mode::PageCoupling]
+      touch
+    end
+
+    # Shows page *n* without moving the cursor to it.
+    def show_page(n : Int32) : Nil
+      n = n.clamp(0, @options.pages.clamp(1, 6) - 1)
+      return if n == @shown
+      leave_view
+      @shown = n
+      damage
+    end
+
+    # Returns the kind of status line.
+    getter status_line = StatusLine::None
+
+    # Sets the kind of status line (DECSSDT); a writable one takes the last
+    # row from the screen.
+    def status_line=(kind : StatusLine) : StatusLine
+      return kind if kind == @status_line
+      had = @status_line.writable?
+      @status_line = kind
+      if !kind.writable? && @on_status
+        @on_status = false
+        @screen = main
+      end
+      fit_screens if had != kind.writable?
+      damage
+      kind
+    end
+
+    # Writes in the block go to the status line (DECSASD), which becomes
+    # writable; the cursor then goes back where it was.
+    #
+    # ```
+    # term.write_status do |line|
+    #   line.carriage_return
+    #   line.erase_line
+    #   line.write(" 3 files changed")
+    # end
+    # ```
+    def write_status(& : self ->) : Nil
+      self.status_line = StatusLine::Writable
+      was = @on_status
+      @on_status = true
+      @screen = @status
+      @screen.break_cluster
+      begin
+        yield self
+      ensure
+        @on_status = was && @status_line.writable?
+        @screen = @on_status ? @status : main
+        @screen.break_cluster
+        touch
+      end
+    end
+
+    # Resets the modes, margins, pen, protection, character sets and saved
+    # cursor, leaving the text (DECSTR).
+    def soft_reset : Nil
+      smooth_clear
+      {Mode::Insert, Mode::Origin, Mode::LeftRightMargins}.each { |mode| @modes[mode] = false }
+      {Mode::CursorVisible, Mode::Autowrap}.each { |mode| @modes[mode] = true }
+      each_screen do |screen|
+        screen.reset_margins
+        cursor = screen.cursor
+        cursor.guarded = false
+        cursor.charsets = CharsetState.new
+        cursor.pending = false
+        screen.cursor = cursor
+        screen.pen = Style::DEFAULT
+        screen.forget_saved_cursor
+      end
+      @stream_attrs = false
+      @pen_stack.clear
+      touch
+    end
+
+    # Puts the terminal back as it was made: text, history, images, glyphs,
+    # colors, modes and everything the host was told (RIS).
+    def reset : Nil
+      smooth_clear
+      leave_view
+      forget_output_end
+      graphics.clear
+      @modes.reset
+      each_screen(&.reset)
+      @page = 0
+      @shown = 0
+      @on_status = false
+      @screen = @pages[0]
+      self.status_line = StatusLine::None
+      @cursor_style = CursorStyle::Default
+      @stream_attrs = false
+      @pen_stack.clear
+      @command_line = nil
+      @extra_cursors.clear
+      @extra_cursor_color = @extra_cursor_text_color = nil
+      clear_glyphs
+      colors.clear
+      reset_host
+      damage
+    end
+
+    # Sizes the screens for the height, less the status line's row.
+    private def fit_screens(cols : Int32 = self.cols) : Nil
+      rows = Math.max(@height - (@status_line.writable? ? 1 : 0), 1)
+      leave_view
+      @pages.each_with_index { |s, i| s.resize(cols, rows, @options.reflow && i == 0) }
+      @alt.resize(cols, rows, false)
+      @status.resize(cols, 1, false)
+      @extra_cursors.clear
+      smooth_clear
+    end
+  end
+end

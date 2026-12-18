@@ -1,0 +1,647 @@
+require "../grid"
+require "./terminal"
+
+module Tesserula
+  class Terminal
+    # Shows a terminal in a grid region: its text, cursor, images, glyphs and
+    # smooth scrolling regions. The terminal takes the region's size.
+    #
+    # ```
+    # surface = Tesserula::Grid::Surface.new
+    # view = Tesserula::Terminal::View.new(surface.root)
+    # view.terminal.write("hello\n")
+    # view.region.on(Tesserula::Grid::Event::Text) { |ev| view.terminal.write(ev.text) }
+    # ```
+    #
+    # Input goes to the region's handlers as typed events: keys, text, pastes,
+    # the mouse in cells, focus and drops. The view itself only scrolls the
+    # history with the wheel, opens hyperlinks (`#on_link`), puts
+    # `Terminal#copy`'s text on the clipboard and sets the mouse pointer. A
+    # terminal shows in one view at a time.
+    class View
+      # Styles a surface may hold before the view has it drop unused ones.
+      private STYLE_LIMIT = 32768
+      # Links on and off the screen before the view numbers them anew.
+      private LINK_LIMIT = 4096
+      # Half the period of blinking text and cursors, and how long a visual
+      # bell flashes, in milliseconds.
+      private BLINK_MS = 500
+      private FLASH_MS = 100
+
+      # What an extra cursor does to the cell it is on.
+      private enum Mark : UInt8
+        None
+        Block
+        Underline
+        Bar
+      end
+
+      getter region : Grid::Region
+      getter terminal : Terminal
+      # Returns whether the wheel scrolls the history.
+      property? scroll_history = true
+      # Returns whether the bell flashes the view, its colors reversed for a
+      # moment.
+      property? visual_bell = false
+
+      # Style ids by the terminal's styles, for the surface's `@styles`
+      # generation.
+      @ids = {} of {Style, Mark} => UInt16
+      @styles_generation : UInt64 | Int32 | Nil = nil
+      # Hyperlinks by the tag of their cells, less one.
+      @links = [] of Link
+      @link_tags = {} of Link => UInt32
+      # Images as the grid takes them, with the version they show.
+      @pictures = {} of Placement => {UInt64, Grid::Image}
+      @slices = {} of {InlineImage, Int32, Int32, Int32} => {UInt64, Grid::Image}
+      @generation = 0_u64
+      @graphics_generation = 0_u64
+      @top = -1
+      @stale = true
+      @theme : Grid::Theme? = nil
+      @reverse = false
+      @flashing = false
+      @preedit = ""
+      @preedit_cursor = 0
+      @wheel = 0.0
+      @link_handlers = [] of Proc(Link, Nil)
+      @blink_off = false
+      @blink_timer : Grid::Timer? = nil
+      @cursor_off = false
+      @cursor_shown : Grid::Cursor? = nil
+      @cursor_timer : Grid::Timer? = nil
+      @animation_timer : Grid::Timer? = nil
+      @flash_timer : Grid::Timer? = nil
+      @closed = false
+      @before_frame : Proc(Float64, Nil)?
+      @on_theme : Proc(Grid::Theme, Nil)?
+      @on_event : Proc(AnyEvent, Nil)?
+
+      # Shows *terminal* in *region* and gives it the region's size.
+      def initialize(@region : Grid::Region, @terminal : Terminal = Terminal.new)
+        @region.focusable = true
+        @region.idle_cursor = true
+        @region.glyphs = @terminal.glyphs
+        @region.pointer = @terminal.pointer_shape || PointerShape::Text
+        surface = @region.surface
+        @terminal.notify = -> { surface.invalidate }
+        @before_frame = surface.before_frame { draw }
+        @on_theme = surface.on_theme { redraw }
+        @on_event = @terminal.on_event { |event| heard(event) }
+        listen
+        fit
+      end
+
+      # Calls *block* with the hyperlink the user clicks with the left button.
+      #
+      # ```
+      # view.on_link { |link| Tesserula::Window.open(link.uri) }
+      # ```
+      def on_link(&block : Link ->) : Nil
+        @link_handlers << ->(link : Link) { block.call(link); nil }
+      end
+
+      # Returns the hyperlink at column *x*, row *y* of the region, nil when
+      # there is none.
+      def link_at(x : Int32, y : Int32) : Link?
+        tag = @region.tag_at(x, y)
+        @links[tag - 1]? if tag > 0
+      end
+
+      # Draws everything again at the next frame.
+      def redraw : Nil
+        @stale = true
+        @ids.clear
+        @region.surface.invalidate
+      end
+
+      # Stops showing the terminal; the region keeps what it shows. The
+      # terminal can then go into another view.
+      def close : Nil
+        return if @closed
+        @closed = true
+        surface = @region.surface
+        @before_frame.try { |block| surface.off_before_frame(block) }
+        @on_theme.try { |block| surface.off_theme(block) }
+        @on_event.try { |block| @terminal.off(block) }
+        @terminal.notify = nil
+        {@blink_timer, @cursor_timer, @animation_timer, @flash_timer}.each &.try(&.cancel)
+        @region.cursor = nil
+        @region.glyphs = nil
+      end
+
+      def closed? : Bool
+        @closed
+      end
+
+      # ---- input and events
+
+      private def listen : Nil
+        hear(Grid::Event::Resize) { fit }
+        hear(Grid::Event::Focus) { @region.surface.invalidate; @stale = true }
+        hear(Grid::Event::Blur) { @region.surface.invalidate; @stale = true }
+        hear(Grid::Event::Scroll) { |ev| wheel(ev) }
+        hear(Grid::Event::Motion) { |ev| hover(link_at(ev.x, ev.y)) }
+        hear(Grid::Event::Leave) { hover(nil) }
+        hear(Grid::Event::Click) do |ev|
+          next unless ev.button == 1 && !@link_handlers.empty? && (link = link_at(ev.x, ev.y))
+          @link_handlers.each &.call(link)
+          ev.stop
+        end
+        hear(Grid::Event::Preedit) do |ev|
+          @preedit = ev.text
+          @preedit_cursor = ev.cursor.clamp(0, ev.text.bytesize)
+          @stale = true
+          @region.surface.invalidate
+        end
+      end
+
+      private def hear(type : T.class, &block : T ->) : Nil forall T
+        @region.on(T) { |ev| block.call(ev) unless @closed }
+      end
+
+      private def fit : Nil
+        return if @region.width <= 0 || @region.height <= 0
+        @terminal.resize(@region.width, @region.height)
+        @stale = true
+      end
+
+      private def wheel(ev : Grid::Event::Scroll) : Nil
+        return if !scroll_history? || @terminal.alternate_screen?
+        @wheel += ev.dy
+        rows = @wheel.trunc.to_i
+        @wheel = ev.ended? ? 0.0 : @wheel - rows
+        @terminal.scroll_view(-rows) if rows != 0
+        ev.stop
+      end
+
+      private def hover(link : Link?) : Nil
+        shape = link && !@link_handlers.empty? ? PointerShape::Pointer : nil
+        @region.pointer = shape || @terminal.pointer_shape || PointerShape::Text
+      end
+
+      private def heard(event : AnyEvent) : Nil
+        case event
+        when Event::Clipboard
+          surface = @region.surface
+          event.target.clipboard? ? surface.copy(event.text) : surface.select(event.text)
+        when Event::PointerChanged then @region.pointer = event.shape || PointerShape::Text
+        when Event::Bell           then flash if visual_bell?
+        when Event::ColorsChanged  then redraw
+        end
+      end
+
+      private def flash : Nil
+        @flashing = true
+        redraw
+        @flash_timer.try &.cancel
+        @flash_timer = @region.surface.after(FLASH_MS) do
+          @flashing = false
+          @flash_timer = nil
+          redraw
+        end
+      end
+
+      # ---- drawing
+
+      # Copies what changed of the terminal into the region.
+      private def draw : Nil
+        t = @terminal
+        return if t.updating?
+        surface = @region.surface
+        measure(surface)
+        sync_theme(surface.theme)
+        return unless @stale || t.generation != @generation
+        @generation = t.generation
+        surface.compact_styles if surface.styles.size > STYLE_LIMIT
+        reverse = t.mode?(Mode::ReverseVideo) != @flashing
+        if surface.styles.generation != @styles_generation || reverse != @reverse
+          @ids.clear
+          @styles_generation = surface.styles.generation
+          @reverse = reverse
+        end
+        canvas = @region.canvas
+        top = t.view_top
+        # What an input method's text covers shows again once it moves.
+        full = t.take_full_damage | (top != @top) | @stale | !@preedit.empty? | (@links.size > LINK_LIMIT)
+        @top = top
+        @stale = false
+        draw_rows(canvas, t, full)
+        draw_images(canvas, t)
+        canvas.shifts.clear
+        canvas.shifts.concat(shifts(t))
+        draw_preedit(canvas, t)
+        place_cursor(t)
+        surface.invalidate
+      end
+
+      private def measure(surface : Grid::Surface) : Nil
+        width, height = surface.cell_pixels
+        pixels = {Math.max(width.round.to_i, 1), Math.max(height.round.to_i, 1)}
+        return if pixels == @terminal.cell_pixels
+        @terminal.cell_pixels = pixels
+        @stale = true
+      end
+
+      # Gives the terminal the theme's colors as its own.
+      private def sync_theme(theme : Grid::Theme) : Nil
+        return if theme.same?(@theme)
+        @theme = theme
+        colors = @terminal.colors
+        256.times { |i| colors.set_default(i.to_u32, rgb(theme.rgba(Color.index(i)))) }
+        colors.set_default(Palette::FOREGROUND, rgb(theme.rgba(Color::FOREGROUND)))
+        colors.set_default(Palette::BACKGROUND, rgb(theme.rgba(Color::BACKGROUND)))
+        colors.set_default(Palette::CURSOR, rgb(theme.cursor_rgba))
+        @ids.clear
+        @stale = true
+      end
+
+      private def rgb(rgba : UInt32) : Palette::RGB
+        {(rgba & 0xff).to_u8, ((rgba >> 8) & 0xff).to_u8, ((rgba >> 16) & 0xff).to_u8}
+      end
+
+      private def draw_rows(canvas : Grid::Canvas, t : Terminal, full : Bool) : Nil
+        if full
+          canvas.blocks.clear
+          canvas.cells.fill(Grid::Cell.new(style: grid_style(Style::DEFAULT)))
+          @links.clear
+          @link_tags.clear
+        end
+        marks = extra_cursors(t)
+        t.each_view_row do |y, ref|
+          draw_row(canvas, y, ref, marks) if full || ref.flags.dirty?
+        end
+        return unless status = t.status_screen
+        ref = status.ref(0)
+        draw_row(canvas, t.rows, ref, nil) if full || ref.flags.dirty?
+      end
+
+      # The marks of the extra cursors by cell, nil when none show.
+      private def extra_cursors(t : Terminal) : Hash({Int32, Int32}, Mark)?
+        return if t.view_offset > 0
+        list = t.extra_cursors
+        return if list.empty?
+        marks = {} of {Int32, Int32} => Mark
+        list.each do |(x, y, style)|
+          marks[{x, y}] = case shape(style.default? ? t.cursor_style : style)
+                          in .block?     then Mark::Block
+                          in .underline? then Mark::Underline
+                          in .bar?       then Mark::Bar
+                          end
+        end
+        marks
+      end
+
+      # Copies row *ref* into row *y* of *canvas*.
+      private def draw_row(canvas : Grid::Canvas, y : Int32, ref : Ref, marks : Hash({Int32, Int32}, Mark)?) : Nil
+        return if y >= canvas.rows
+        ref.page.flag(ref.row, RowFlags::Dirty, false)
+        canvas.blocks.reject! { |block| block.y == y }
+        cols = Math.min(ref.page.cols, canvas.cols)
+        if (ref.flags & RowFlags::SIZE).none?
+          cols.times { |x| canvas.cells[y * canvas.cols + x] = grid_cell(canvas, ref, x, y, mark(marks, x, y)) }
+        else
+          draw_double(canvas, y, ref, cols, marks)
+        end
+      end
+
+      private def mark(marks : Hash({Int32, Int32}, Mark)?, x : Int32, y : Int32) : Mark
+        marks.try(&.[{x, y}]?) || Mark::None
+      end
+
+      # Copies row *ref* of double width or height: each cell takes two.
+      private def draw_double(canvas : Grid::Canvas, y : Int32, ref : Ref, cols : Int32,
+                              marks : Hash({Int32, Int32}, Mark)?) : Nil
+        row = canvas.cells[y * canvas.cols, canvas.cols]
+        row.fill(Grid::Cell.new(style: grid_style(Style::DEFAULT)))
+        flags = ref.flags
+        (cols // 2).times do |i|
+          x = 2 * i
+          cell = grid_cell(canvas, ref, i, y, mark(marks, i, y))
+          if flags.double_width?
+            # A wide character covers four cells: its halves stay blank.
+            wide = cell.wide == 0
+            row[x] = wide ? cell.copy_with(wide: 1_u8) : Grid::Cell.new(style: cell.style, tag: cell.tag)
+            row[x + 1] = Grid::Cell.new(style: cell.style, wide: wide ? 2_u8 : 0_u8, tag: cell.tag)
+            big_text(canvas, cell, x, y, 4, 1, 1.0) if cell.wide == 1 && x + 4 <= canvas.cols
+          else
+            row[x] = row[x + 1] = Grid::Cell.new(style: cell.style, tag: cell.tag)
+            next unless flags.double_top? && cell.wide != 2 && y + 1 < canvas.rows
+            width = cell.wide == 1 ? 4 : 2
+            big_text(canvas, cell, x, y, width, 2, 2.0) if x + width <= canvas.cols
+          end
+        end
+      end
+
+      private def big_text(canvas : Grid::Canvas, cell : Grid::Cell, x : Int32, y : Int32, cols : Int32, rows : Int32,
+                           scale : Float64) : Nil
+        text = cell.cluster || cell.rune.unsafe_chr.to_s
+        return if text == " "
+        canvas.blocks << Grid::BigText.new(x, y, cols, rows, text, scale, cell.style, Grid::Align::Start,
+          Grid::Align::Start)
+      end
+
+      # Cell *x* of *ref* as the grid's cell at the same column of row *y*.
+      private def grid_cell(canvas : Grid::Canvas, ref : Ref, x : Int32, y : Int32, mark : Mark) : Grid::Cell
+        packed = ref[x]
+        page = ref.page
+        return Grid::Cell.new(style: grid_style(page.styles[packed.style], mark)) if Terminal.placeholder?(packed.rune)
+        style = grid_style(page.styles[packed.style], mark)
+        tag = packed.link == 0 ? 0_u32 : tag_of(page.links[packed.link])
+        if sized = page.multi(ref.row, x)
+          if sized.origin?
+            text = page.cluster(ref.row, x) || packed.rune.unsafe_chr.to_s
+            canvas.blocks << Grid::BigText.new(x, y, sized.cols.to_i, sized.rows, text, sized.text_scale, style,
+              align(sized.halign), align(sized.valign))
+          end
+          return Grid::Cell.new(style: style, tag: tag)
+        end
+        wide = packed.width.wide? ? 1_u8 : packed.width.tail? ? 2_u8 : 0_u8
+        Grid::Cell.new(rune(packed), page.cluster(ref.row, x), style, wide, tag)
+      end
+
+      private def rune(packed : Packed) : UInt32
+        packed.blank? || packed.width.head? || Terminal.placeholder?(packed.rune) ? 0x20_u32 : packed.rune
+      end
+
+      private def align(value : UInt8) : Grid::Align
+        case Align.new(value)
+        in .start?  then Grid::Align::Start
+        in .end?    then Grid::Align::End
+        in .center? then Grid::Align::Center
+        end
+      end
+
+      private def tag_of(link : Link) : UInt32
+        @link_tags[link] ||= begin
+          @links << link
+          @links.size.to_u32
+        end
+      end
+
+      # The surface's style for *style* under *mark*.
+      private def grid_style(style : Style, mark : Mark = Mark::None) : UInt16
+        @ids[{style, mark}] ||= begin
+          attr = style.attr
+          attr ^= Attr::Reverse if @reverse
+          fg = color(foreground(style))
+          bg = color(style.bg)
+          ul = style.ul == Palette::UNSET ? nil : color(style.ul)
+          cursor = @terminal.extra_cursor_color || Color.new(Palette::CURSOR)
+          case mark
+          in .none?
+          in .block?
+            fg = @terminal.extra_cursor_text_color || (attr.reverse? ? fg : bg)
+            bg = cursor
+            attr &= ~Attr::Reverse
+          in .underline?, .bar?
+            attr = attr.with_underline(UnderlineStyle::Single)
+            ul = cursor
+          end
+          theme = @region.surface.theme
+          if theme.minimum_contrast > 1.0 && !attr.invisible?
+            if attr.reverse?
+              fg, bg = bg, fg
+              attr &= ~Attr::Reverse
+            end
+            fg = Color.rgb(Palette.ensure_contrast(rgb(theme.rgba(fg)), rgb(theme.rgba(bg)), theme.minimum_contrast))
+          end
+          start_blink if attr.blink?
+          @region.surface.styles.intern(Grid::Style.new(fg, bg, bold: attr.bold?, faint: attr.faint?,
+            italic: attr.italic?, underline: attr.underline_style, struck: attr.struck?, reverse: attr.reverse?,
+            invisible: attr.invisible? || (@blink_off && attr.blink?), underline_color: ul, overline: style.overline))
+        end
+      end
+
+      # The foreground of *style*: the color of its first attribute that has
+      # one, where the style has the default foreground.
+      private def foreground(style : Style) : UInt32
+        return style.fg unless style.fg == Palette::FOREGROUND
+        attr = style.attr
+        { {attr.bold?, Palette::SPECIAL_BOLD}, {attr.underline?, Palette::SPECIAL_UNDERLINE},
+         {attr.blink?, Palette::SPECIAL_BLINK}, {attr.reverse?, Palette::SPECIAL_REVERSE},
+         {attr.italic?, Palette::SPECIAL_ITALIC} }.each do |(on, index)|
+          return index if on && @terminal.colors.changed?(index)
+        end
+        style.fg
+      end
+
+      # The color of *value* with the terminal's changes applied.
+      private def color(value : UInt32) : Color
+        return Color.new(value) if TrueColor.true?(value)
+        (rgb = @terminal.colors.changed?(value)) ? Color.rgb(rgb) : Color.new(value)
+      end
+
+      private def start_blink : Nil
+        @blink_timer ||= @region.surface.every(BLINK_MS) do
+          @blink_off = !@blink_off
+          # Drawing again starts the timer anew if there still is blinking text.
+          if @blink_off
+            redraw
+          else
+            @blink_timer.try &.cancel
+            @blink_timer = nil
+            redraw
+          end
+        end
+      end
+
+      # ---- images
+
+      private def draw_images(canvas : Grid::Canvas, t : Terminal) : Nil
+        graphics = t.graphics
+        graphics.prune
+        animate unless graphics.generation == @graphics_generation
+        @graphics_generation = graphics.generation
+        return if graphics.placements.empty? && graphics.inline.empty? && canvas.pictures.empty?
+        canvas.pictures.clear
+        live = t.placements
+        @pictures.select! { |placement, _| live.any?(&.same?(placement)) }
+        live.sort_by!(&.z)
+        width, height = t.cell_pixels
+        live.each do |placement|
+          row, col = t.placement_cell(placement)
+          next if row + placement.rows <= 0 || row >= t.rows
+          show(canvas, picture(placement), {col + placement.offset[0] / width, row + placement.offset[1] / height,
+                                            placement.cols.to_f, placement.rows.to_f},
+            t.rows, placement.contain? ? Grid::Fit::Contain : Grid::Fit::Stretch, layer(placement.layer))
+        end
+        draw_inline(canvas, t)
+      end
+
+      # Moves the animations on and wakes the view for their next frame.
+      private def animate : Nil
+        @animation_timer.try &.cancel
+        @animation_timer = nil
+        return unless wait = @terminal.graphics.animate(Tesserula.now_ms)
+        @animation_timer = @region.surface.after(Math.max(wait, 1.0)) { animate }
+      end
+
+      # Shows *image* in *area* (x, y, width, height in cells), cut to the
+      # region's columns and the first *rows* rows.
+      private def show(canvas : Grid::Canvas, image : Grid::Image, area : {Float64, Float64, Float64, Float64},
+                       rows : Int32, fit : Grid::Fit, layer : Render::ImageLayer) : Nil
+        x, y, w, h = area
+        x0 = Math.max(x.floor.to_i, 0)
+        y0 = Math.max(y.floor.to_i, 0)
+        x1 = Math.min((x + w).ceil.to_i, canvas.cols)
+        y1 = Math.min((y + h).ceil.to_i, Math.min(rows, canvas.rows))
+        return if x0 >= x1 || y0 >= y1
+        canvas.pictures << Grid::Picture.new(x0, y0, x1 - x0, y1 - y0, image.image, fit, area, layer)
+      end
+
+      private def layer(layer : ImageLayer) : Render::ImageLayer
+        case layer
+        in .below_background? then Render::ImageLayer::BelowBackground
+        in .below_text?       then Render::ImageLayer::BelowText
+        in .above_text?       then Render::ImageLayer::AboveText
+        end
+      end
+
+      # Draws the cells of inline images: each run gets its part of the image,
+      # fitted to all of the image's cells.
+      private def draw_inline(canvas : Grid::Canvas, t : Terminal) : Nil
+        inline = t.graphics.inline
+        @slices.select! { |key, _| inline[key[0].id]?.same?(key[0]) }
+        return if inline.empty?
+        width, height = t.cell_pixels
+        t.each_view_row do |y, ref|
+          t.each_inline(ref) do |x, count, image, row, col|
+            _, _, w, h = image.source
+            scale = Math.min(image.cols * width / w, image.rows * height / h)
+            left = (image.cols * width - w * scale) / 2 - col * width
+            top = (image.rows * height - h * scale) / 2 - row * height
+            x0 = Math.max(left, 0.0)
+            y0 = Math.max(top, 0.0)
+            x1 = Math.min(left + w * scale, (count * width).to_f)
+            y1 = Math.min(top + h * scale, height.to_f)
+            next if x1 <= x0 || y1 <= y0
+            part = slice(image, {image, row, col, count}, (x0 - left) / scale, (y0 - top) / scale,
+              (x1 - left) / scale, (y1 - top) / scale)
+            show(canvas, part, {x + x0 / width, y + y0 / height, (x1 - x0) / width, (y1 - y0) / height}, t.rows,
+              Grid::Fit::Stretch, Render::ImageLayer::Placeholder)
+          end
+        end
+      end
+
+      # The part of *placement*'s image it shows.
+      private def picture(placement : Placement) : Grid::Image
+        image = placement.image
+        cached = @pictures[placement]?
+        return cached[1] if cached && cached[0] == image.version
+        made = crop(image, *placement.source)
+        @pictures[placement] = {image.version, made}
+        made
+      end
+
+      # The part of *inline* between *x0*, *y0* and *x1*, *y1* of its source.
+      private def slice(inline : InlineImage, key : {InlineImage, Int32, Int32, Int32}, x0 : Float64, y0 : Float64,
+                        x1 : Float64, y1 : Float64) : Grid::Image
+        image = inline.image
+        cached = @slices[key]?
+        return cached[1] if cached && cached[0] == image.version
+        sx, sy, w, h = inline.source
+        left = x0.floor.to_i.clamp(0, w - 1)
+        top = y0.floor.to_i.clamp(0, h - 1)
+        right = x1.ceil.to_i.clamp(left + 1, w)
+        bottom = y1.ceil.to_i.clamp(top + 1, h)
+        made = crop(image, sx + left, sy + top, right - left, bottom - top)
+        @slices[key] = {image.version, made}
+        made
+      end
+
+      private def crop(image : Image, x : Int32, y : Int32, w : Int32, h : Int32) : Grid::Image
+        return Grid::Image.new(w, h, image.pixels) if w == image.width && h == image.height
+        pixels = Bytes.new(w * h * 4)
+        h.times { |row| image.pixels[((y + row) * image.width + x) * 4, w * 4].copy_to(pixels + row * w * 4) }
+        Grid::Image.new(w, h, pixels)
+      end
+
+      # ---- smooth scrolling, input method, cursor
+
+      private def shifts(t : Terminal) : Array(Grid::Shift)
+        list = [] of Grid::Shift
+        return list if t.view_offset > 0
+        scale = @region.surface.scale
+        t.smooth_regions.each do |region|
+          offset = (region.offset * scale).round.to_i
+          next if offset == 0
+          vertical = region.vertical?
+          edge = Array(Grid::Cell).new(vertical ? region.width : region.height) { Grid::Cell.new }
+          if ref = region.edge(t.smooth_history_edge)
+            Math.min(edge.size, ref.page.cols).times { |i| edge[i] = edge_cell(ref, i, vertical) }
+          end
+          list << Grid::Shift.new(region.x, region.y, region.width, region.height, vertical ? 0 : offset,
+            vertical ? offset : 0, edge)
+        end
+        list
+      end
+
+      # Cell *x* of *ref* as an edge cell; a sideways edge is one column, whose
+      # cells are never wide.
+      private def edge_cell(ref : Ref, x : Int32, vertical : Bool) : Grid::Cell
+        packed = ref[x]
+        wide = !vertical ? 0_u8 : packed.width.wide? ? 1_u8 : packed.width.tail? ? 2_u8 : 0_u8
+        Grid::Cell.new(rune(packed), page_cluster(ref, x), grid_style(ref.page.styles[packed.style]), wide)
+      end
+
+      private def page_cluster(ref : Ref, x : Int32) : String?
+        ref.page.cluster(ref.row, x) unless Terminal.placeholder?(ref[x].rune)
+      end
+
+      # Writes the input method's text, underlined, from the cursor on.
+      private def draw_preedit(canvas : Grid::Canvas, t : Terminal) : Nil
+        return if @preedit.empty?
+        x, y = t.cursor
+        return unless y < canvas.rows && x < canvas.cols
+        style = Grid::Style.new(color(Palette::FOREGROUND), color(Palette::BACKGROUND), underline: UnderlineStyle::Single)
+        Grid::Painter.new(canvas, @region.surface.styles, style).text(x, y, @preedit, style)
+      end
+
+      private def place_cursor(t : Terminal) : Nil
+        return show_cursor(nil, false) unless t.cursor_visible?
+        x, y = t.cursor
+        screen = y < t.rows ? t.shown_screen : (t.status_screen || t.shown_screen)
+        x *= 2 unless (screen.ref(y < t.rows ? y : 0).flags & RowFlags::SIZE).none?
+        style = t.cursor_style
+        shape = shape(style)
+        blink = style.default? ? @region.surface.theme.cursor_blink? || t.mode?(Mode::CursorBlink) : style.blinking?
+        unless @preedit.empty?
+          x = Math.min(x + UnicodeWidth.of(@preedit.byte_slice(0, @preedit_cursor)), t.cols - 1)
+          shape = Grid::CursorShape::Bar
+        end
+        color = t.colors.changed?(Palette::CURSOR).try { |rgb| Color.rgb(rgb) }
+        show_cursor(Grid::Cursor.new(x, y, shape, color), blink)
+      end
+
+      private def shape(style : CursorStyle) : Grid::CursorShape
+        case style
+        in .default?                                then @region.surface.theme.cursor_shape
+        in .blinking_block?, .steady_block?         then Grid::CursorShape::Block
+        in .blinking_underline?, .steady_underline? then Grid::CursorShape::Underline
+        in .blinking_bar?, .steady_bar?             then Grid::CursorShape::Bar
+        end
+      end
+
+      # Shows *cursor*, blinking with *blink* while the region has the focus;
+      # it shows at once wherever it moves.
+      private def show_cursor(cursor : Grid::Cursor?, blink : Bool) : Nil
+        unless cursor && blink && @region.focused?
+          @cursor_timer.try &.cancel
+          @cursor_timer = nil
+          @cursor_off = false
+          @cursor_shown = nil
+          @region.cursor = cursor
+          return
+        end
+        @cursor_off = false unless cursor == @cursor_shown
+        @cursor_shown = cursor
+        @cursor_timer ||= @region.surface.every(BLINK_MS) do
+          @cursor_off = !@cursor_off
+          @region.cursor = @cursor_off ? nil : @cursor_shown
+        end
+        @region.cursor = @cursor_off ? nil : cursor
+      end
+    end
+  end
+end

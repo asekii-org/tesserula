@@ -1,0 +1,146 @@
+module Tesserula
+  class Terminal
+    # The colors a terminal changed from its theme's: the palette, the default
+    # colors, the cursor's and the colors that stand for attributes. Text
+    # already written in a changed color changes with it.
+    #
+    # ```
+    # term.colors[1] = "#ff5555"
+    # term.colors.background = "navy"
+    # term.colors.reset
+    # ```
+    #
+    # Colors are `Color`s with an RGB value, color names or `#rrggbb` strings,
+    # or palette indices standing for what they show now; nil takes the theme's
+    # back.
+    class Colors
+      # The most sets `#push` keeps.
+      MAX_SAVED = 10
+
+      @set = {} of UInt32 => Palette::RGB
+      @defaults = {} of UInt32 => Palette::RGB
+      @saved = [] of Hash(UInt32, Palette::RGB)
+
+      # :nodoc:
+      def initialize(&@on_change : ->)
+      end
+
+      # Returns palette color *index* (0-255) as it shows.
+      def [](index : Int32) : Palette::RGB
+        rgb(palette(index))
+      end
+
+      # Sets palette color *index* (0-255).
+      def []=(index : Int32, color : Color | String | Int32 | Nil)
+        put(palette(index), color)
+      end
+
+      {% for name, index in {
+                              "foreground" => "FOREGROUND",
+                              "background" => "BACKGROUND",
+                              "cursor"     => "CURSOR",
+                            } %}
+        # Returns the {{ name.id }} color as it shows.
+        def {{ name.id }} : Palette::RGB
+          rgb(Palette::{{ index.id }})
+        end
+
+        # Sets the {{ name.id }} color.
+        def {{ name.id }}=(color : Color | String | Int32 | Nil)
+          put(Palette::{{ index.id }}, color)
+        end
+      {% end %}
+
+      {% for name in %w[bold underline blink reverse italic] %}
+        # Returns the color {{ name.id }} text in the default foreground shows
+        # in, nil when it has none of its own.
+        def {{ name.id }} : Palette::RGB?
+          @set[Palette::SPECIAL_{{ name.upcase.id }}]?
+        end
+
+        # Sets the color {{ name.id }} text in the default foreground shows in.
+        def {{ name.id }}=(color : Color | String | Int32 | Nil)
+          put(Palette::SPECIAL_{{ name.upcase.id }}, color)
+        end
+      {% end %}
+
+      # Takes every color back to the theme's.
+      def reset : Nil
+        return if @set.empty?
+        @set.clear
+        @on_change.call
+      end
+
+      # Saves the colors on a stack of at most `MAX_SAVED`; further pushes are
+      # dropped.
+      def push : Nil
+        @saved << @set.dup if @saved.size < MAX_SAVED
+      end
+
+      # Takes back the colors `#push` saved last; nothing when there are none.
+      def pop : Nil
+        return unless set = @saved.pop?
+        return if set == @set
+        @set = set
+        @on_change.call
+      end
+
+      # :nodoc:
+      def changed?(index : UInt32) : Palette::RGB?
+        @set[index]?
+      end
+
+      # :nodoc:
+      # Sets what color *index* is while unchanged.
+      def set_default(index : UInt32, rgb : Palette::RGB) : Nil
+        @defaults[index] = rgb
+      end
+
+      # :nodoc:
+      def clear : Nil
+        @saved.clear
+        reset
+      end
+
+      private def palette(index : Int32) : UInt32
+        raise IndexError.new("palette index #{index} not in 0-255") unless 0 <= index <= 255
+        index.to_u32
+      end
+
+      private def rgb(index : UInt32) : Palette::RGB
+        @set[index]? || @defaults[index]? || case index
+        when 0...16              then Palette.parse(Palette::COLORS[index]) || {0_u8, 0_u8, 0_u8}
+        when 16...256            then Palette.cube(index.to_i)
+        when Palette::BACKGROUND then {0_u8, 0_u8, 0_u8}
+        else                          {0xe5_u8, 0xe5_u8, 0xe5_u8}
+        end
+      end
+
+      private def put(index : UInt32, color : Color | String | Int32 | Nil) : Nil
+        if color.nil?
+          return unless @set.delete(index)
+        else
+          value = resolve(color)
+          return if @set[index]? == value
+          @set[index] = value
+        end
+        @on_change.call
+      end
+
+      private def resolve(color : Color | String | Int32) : Palette::RGB
+        return self[color] if color.is_a?(Int32)
+        color = Color.parse(color) if color.is_a?(String)
+        return Palette.unpack(color.value & 0xffffff) if color.true?
+        rgb(color.value)
+      end
+    end
+
+    # Returns the colors changed from the theme's.
+    getter colors : Colors do
+      Colors.new do
+        damage
+        emit Event::ColorsChanged.new
+      end
+    end
+  end
+end

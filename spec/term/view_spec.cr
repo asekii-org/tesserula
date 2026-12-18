@@ -1,0 +1,295 @@
+require "spec"
+require "../../src/tesserula"
+
+private alias Terminal = Tesserula::Terminal
+private alias Grid = Tesserula::Grid
+
+# A terminal drawn into buffers, read back pixel by pixel.
+private class Shown
+  getter surface = Grid::Surface.new(theme: Grid::Theme.new(foreground: "#ffffff", background: "#000000", cursor: "#808080"))
+  getter view : Terminal::View
+  getter embed : Grid::BufferEmbed
+  @last : Grid::BufferEmbed::Frame? = nil
+  @pixels = Bytes.empty
+  @width = 0
+
+  def initialize(cols : Int32, rows : Int32)
+    @embed = Grid::BufferEmbed.new(@surface, Grid::Font.new("monospace", 12.0), padding: 0)
+    @embed.on_frame { |f| @last = f }
+    @view = Terminal::View.new(@surface.root)
+    @embed.resize(cols * @embed.cell_width, rows * @embed.cell_height)
+    show
+  end
+
+  def term : Terminal
+    @view.terminal
+  end
+
+  # Draws what changed.
+  def show : Nil
+    @embed.update
+    return unless frame = @last
+    @pixels = @embed.pixels(frame)
+    @width = frame.width
+    @embed.recycle(frame)
+    @last = nil
+  end
+
+  # The color in the middle of cell *x*, *y*, moved *dx*, *dy* cells.
+  def color(x : Int32, y : Int32, dx : Float64 = 0.5, dy : Float64 = 0.5) : {UInt8, UInt8, UInt8}
+    px = ((x + dx) * @embed.cell_width).to_i
+    py = ((y + dy) * @embed.cell_height).to_i
+    i = (py * @width + px) * 4
+    {@pixels[i], @pixels[i + 1], @pixels[i + 2]}
+  end
+end
+
+private RED   = {255_u8, 0_u8, 0_u8}
+private GREEN = {0_u8, 255_u8, 0_u8}
+private BLUE  = {0_u8, 0_u8, 255_u8}
+private WHITE = {255_u8, 255_u8, 255_u8}
+private BLACK = {0_u8, 0_u8, 0_u8}
+
+private def solid(color : {UInt8, UInt8, UInt8}, width = 8, height = 8) : Terminal::Image
+  pixels = Bytes.new(width * height * 4, 255_u8)
+  (width * height).times { |i| 3.times { |k| pixels[i * 4 + k] = color[k] } }
+  Terminal::Image.new(width, height, pixels)
+end
+
+private def frame(surface : Grid::Surface, now : Float64 = Tesserula.now_ms) : Nil
+  surface.run_timers(now)
+  surface.begin_frame
+  surface.end_frame
+end
+
+private def line(surface : Grid::Surface, y : Int32) : String
+  canvas = surface.root.canvas
+  (0...canvas.cols).join { |x| canvas.cells[y * canvas.cols + x].rune.unsafe_chr }.rstrip
+end
+
+describe Terminal::View do
+  it "takes the region's size and shows the text and the cursor" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    view.terminal.size.should eq({20, 4})
+    view.terminal.write("one\ntwo")
+    frame(surface)
+    line(surface, 1).should eq "two"
+    surface.root.cursor.should eq Grid::Cursor.new(3, 1)
+    surface.resize(10, 3)
+    view.terminal.size.should eq({10, 3})
+    frame(surface)
+    line(surface, 0).should eq "one"
+  end
+
+  it "holds back an update until it ends" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.terminal.update do |term|
+      term.write("half")
+      frame(surface)
+      line(surface, 0).should eq ""
+    end
+    surface.dirty?.should be_true
+    frame(surface)
+    line(surface, 0).should eq "half"
+  end
+
+  it "opens hyperlinks and scrolls the history" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    opened = [] of String
+    view.on_link { |link| opened << link.uri }
+    view.terminal.link("https://example.org", &.write("ab"))
+    frame(surface)
+    view.link_at(1, 0).try(&.uri).should eq "https://example.org"
+    view.link_at(2, 0).should be_nil
+    surface.root.surface.deliver(Grid::Event::Click.new(surface.root, 0, 0, 0.5, 0.5, Tesserula::Mods::None, 1_u32, 1, 1))
+    opened.should eq ["https://example.org"]
+    view.terminal.write("\n\n\n\n")
+    surface.deliver(Grid::Event::Scroll.new(surface.root, 0, 0, 0.5, 0.5, Tesserula::Mods::None, 0_u32, 0.0, -3.0))
+    view.terminal.view_offset.should eq 3
+  end
+
+  it "shows the input method's text until it ends" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.terminal.write("ab")
+    surface.deliver(Grid::Event::Preedit.new(surface.root, "xy", 2))
+    frame(surface)
+    line(surface, 0).should eq "abxy"
+    surface.root.cursor.should eq Grid::Cursor.new(4, 0, :bar)
+    surface.deliver(Grid::Event::Preedit.new(surface.root, "", 0))
+    frame(surface)
+    line(surface, 0).should eq "ab"
+  end
+
+  it "stops when closed" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.close
+    view.terminal.write("x")
+    frame(surface)
+    line(surface, 0).should eq ""
+    other = Terminal::View.new(surface.root, view.terminal)
+    frame(surface)
+    line(surface, 0).should eq "x"
+    other.closed?.should be_false
+  end
+
+  it "draws double size rows" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    term = view.terminal
+    term.write("a漢")
+    term.line_size = :double_top
+    term.write("\na漢")
+    term.line_size = :double_bottom
+    frame(surface)
+    surface.root.canvas.blocks.map { |b| {b.x, b.y, b.cols, b.rows, b.text} }.should eq [{0, 0, 2, 2, "a"}, {2, 0, 4, 2, "漢"}]
+    term.line_size = :single
+    term.row = 0
+    term.line_size = :double_width
+    frame(surface)
+    surface.root.canvas.blocks.map { |b| {b.x, b.y, b.cols, b.rows, b.text} }.should eq [{2, 0, 4, 1, "漢"}]
+  end
+
+  it "draws colors, the cursor and reverse video" do
+    shown = Shown.new(8, 3)
+    term = shown.term
+    term.write("  ", Terminal::Pen.new(bg: "#ff0000"))
+    term.write("  ", Terminal::Pen.new(bg: 4))
+    term.colors[4] = "#0000ff"
+    shown.show
+    shown.color(0, 0).should eq RED
+    shown.color(2, 0).should eq BLUE
+    shown.color(6, 2).should eq BLACK
+    term.colors[4] = "#00ff00"
+    term.colors.cursor = "#0000ff"
+    shown.surface.focus(shown.surface.root)
+    shown.embed.active = true
+    shown.show
+    shown.color(2, 0).should eq GREEN
+    shown.color(4, 0).should eq BLUE
+    term.set_mode(:reverse_video)
+    shown.show
+    shown.color(6, 2).should eq WHITE
+  end
+
+  it "draws images between the cells' layers" do
+    shown = Shown.new(8, 4)
+    term = shown.term
+    term.cursor_visible = false
+    red = Terminal::Pen.new(fg: "#ff0000", bg: "#0000ff")
+    term.write("██ ", red)
+    under = term.place_image(solid(GREEN), cols: 4, rows: 1, at: {0, 0}, layer: :below_background)
+    shown.show
+    {shown.color(0, 0), shown.color(2, 0), shown.color(3, 0)}.should eq({RED, BLUE, GREEN})
+    under.remove
+    middle = term.place_image(solid(GREEN), cols: 4, rows: 1, at: {0, 0}, layer: :below_text)
+    shown.show
+    {shown.color(0, 0), shown.color(2, 0), shown.color(3, 0)}.should eq({RED, GREEN, GREEN})
+    middle.remove
+    term.place_image(solid(WHITE), cols: 2, rows: 1, at: {0, 0}, z: 2)
+    term.place_image(solid(GREEN), cols: 4, rows: 1, at: {0, 0}, z: 1)
+    shown.show
+    {shown.color(0, 0), shown.color(2, 0), shown.color(4, 0)}.should eq({WHITE, GREEN, BLACK})
+    term.clear_images
+    shown.show
+    shown.color(0, 0).should eq RED
+  end
+
+  it "redraws an image whose pixels change and plays animations" do
+    shown = Shown.new(4, 2)
+    term = shown.term
+    pic = solid(RED)
+    term.place_image(pic, cols: 2, rows: 1, at: {0, 0})
+    shown.show
+    shown.color(0, 0).should eq RED
+    pic.draw(solid(GREEN).pixels, 0, 0, 8, 8)
+    shown.show
+    shown.color(0, 0).should eq GREEN
+    pic.set_gap(0, 20)
+    pic.add_frame(solid(BLUE).pixels, 20_000)
+    pic.play
+    shown.show
+    sleep 40.milliseconds
+    shown.show
+    shown.show
+    shown.color(0, 0).should eq BLUE
+  end
+
+  it "draws inline images in their cells" do
+    shown = Shown.new(8, 3)
+    term = shown.term
+    term.cursor_visible = false
+    pixels = Bytes.new(2 * 4, 255_u8)
+    pixels[1] = pixels[2] = pixels[4] = pixels[6] = 0_u8 # red, green
+    cw, ch = shown.embed.cell_width, shown.embed.cell_height
+    inline = term.inline_image(Terminal::Image.new(2, 1, pixels), cols: 2 * ch, rows: cw)
+    inline.cols.should eq 2 * ch
+    part = term.inline_image(Terminal::Image.decode(Tesserula::PNG.encode(solid(BLUE, cw, ch).pixels, cw, ch)), cols: 1, rows: 1)
+    term.move_to(3, 1)
+    term.write_image(part)
+    shown.show
+    shown.color(3, 1).should eq BLUE
+    shown.color(4, 1).should eq BLACK
+    term.insert_lines
+    shown.show
+    term.move_to(0, 0)
+    term.delete_lines
+    shown.show
+    shown.color(3, 1).should eq BLUE
+    part.remove
+    shown.show
+    shown.color(3, 1).should eq BLACK
+  end
+
+  it "draws registered glyphs" do
+    shown = Shown.new(4, 2)
+    glyph = Terminal::Glyph.new(view_box: {0.0, 0.0, 1.0, 1.0}, fit: :stretch, &.fill("M0 0H1V1H0Z", "#00ff00"))
+    shown.term.write("\u{100000}")
+    shown.term.register_glyph('\u{100000}', glyph)
+    shown.show
+    shown.color(0, 0).should eq GREEN
+  end
+
+  it "draws smooth regions between rows" do
+    shown = Shown.new(4, 4)
+    term = shown.term
+    term.cursor_visible = false
+    {RED, GREEN, BLUE}.each_with_index do |rgb, y|
+      term.move_to(0, y)
+      term.write("    ", Terminal::Pen.new(bg: Tesserula::Color.rgb(rgb)))
+    end
+    region = term.smooth_region(height: 3)
+    half = term.cell_pixels[1] // 2
+    region.scroll_by(half)
+    shown.show
+    shown.color(1, 0, dy: 0.2).should eq RED
+    shown.color(1, 0, dy: 0.8).should eq GREEN
+    shown.color(1, 1, dy: 0.2).should eq GREEN
+    shown.color(1, 1, dy: 0.8).should eq BLUE
+    region.scroll_by(-half)
+    shown.show
+    shown.color(1, 0, dy: 0.8).should eq RED
+  end
+
+  it "draws extra cursors and flashes for the bell" do
+    shown = Shown.new(6, 2)
+    term = shown.term
+    term.cursor_visible = false
+    term.add_cursor(2, 0, :steady_block)
+    term.extra_cursor_color = "#00ff00"
+    shown.show
+    shown.color(2, 0).should eq GREEN
+    term.remove_cursor(2, 0)
+    shown.view.visual_bell = true
+    term.bell
+    shown.show
+    shown.color(2, 0).should eq WHITE
+    sleep 120.milliseconds
+    shown.show
+    shown.color(2, 0).should eq BLACK
+  end
+end

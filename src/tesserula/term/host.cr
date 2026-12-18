@@ -1,0 +1,252 @@
+require "uri"
+
+module Tesserula
+  class Terminal
+    # The keyboard LEDs a terminal can light (DECLL).
+    @[Flags]
+    enum Leds : UInt8
+      NumLock
+      CapsLock
+      ScrollLock
+    end
+
+    # The most titles and pointer shapes their stacks keep, and the most
+    # status records.
+    private TITLE_LEVELS   =  10
+    private POINTER_LEVELS =  16
+    private STATUS_RECORDS = 128
+
+    getter title = ""
+    getter icon_title = ""
+    # Returns the working directory's URI, nil when it was not set.
+    getter working_directory : String? = nil
+    # Returns the badge, a text to show over the terminal.
+    getter badge = ""
+    # Returns the keyboard LEDs that are lit.
+    getter leds = Leds::None
+
+    @titles = [] of {String, String}
+    @pointers = [] of PointerShape
+    @alt_pointers = [] of PointerShape
+    @statuses = {} of String => ProgramStatus
+    @user_vars = {} of String => String
+
+    # Sets the title (OSC 2). Emits `Event::Title`.
+    def title=(text : String) : String
+      unless text == @title
+        @title = text
+        emit Event::Title.new(text)
+      end
+      text
+    end
+
+    # Sets the icon title (OSC 1). Emits `Event::IconTitle`.
+    def icon_title=(text : String) : String
+      unless text == @icon_title
+        @icon_title = text
+        emit Event::IconTitle.new(text)
+      end
+      text
+    end
+
+    # Saves the title and the icon title on a stack of the last 10
+    # (XTWINOPS 22).
+    def push_title : Nil
+      @titles << {@title, @icon_title}
+      @titles.shift if @titles.size > TITLE_LEVELS
+    end
+
+    # Takes back the titles `#push_title` saved last (XTWINOPS 23); nothing
+    # when there are none.
+    def pop_title : Nil
+      return unless saved = @titles.pop?
+      self.title = saved[0]
+      self.icon_title = saved[1]
+    end
+
+    # Rings the bell (BEL). Emits `Event::Bell`.
+    def bell : Nil
+      emit Event::Bell.new
+    end
+
+    # Puts *text* on the clipboard *target* (OSC 52). Emits
+    # `Event::Clipboard`; a `View` sets the surface's.
+    def copy(text : String, target : ClipboardTarget = ClipboardTarget::Clipboard) : Nil
+      emit Event::Clipboard.new(target, text)
+    end
+
+    # Shows a desktop notification (OSC 9, 99, 777). Emits
+    # `Event::Notification`.
+    def notify(title : String, body : String = "") : Nil
+      emit Event::Notification.new(title, body)
+    end
+
+    # Reports the status of the program *id* (OSC 7501, OSC 9;4): its *state*,
+    # what it waits for, *progress* in percent, and texts to show. Replaces the
+    # last report of *id*. Emits `Event::StatusChanged`.
+    #
+    # ```
+    # term.report_status(:working, progress: 40, title: "Compiling")
+    # term.clear_status
+    # ```
+    def report_status(state : ProgramStatus::State, *, id : String = "", kind : ProgramStatus::Kind? = nil,
+                      progress : Int32? = nil, app : String? = nil, title : String? = nil,
+                      message : String? = nil) : Nil
+      status = ProgramStatus.new(id, state, kind, progress.try(&.clamp(0, 100)), app, title, message)
+      return if @statuses[id]? == status
+      @statuses.delete(id)
+      @statuses[id] = status
+      emit Event::StatusChanged.new(id, status)
+      clear_status(@statuses.first_key) if @statuses.size > STATUS_RECORDS
+    end
+
+    # Removes the status of the program *id*. Emits `Event::StatusChanged`.
+    def clear_status(id : String = "") : Nil
+      emit Event::StatusChanged.new(id, nil) if @statuses.delete(id)
+    end
+
+    # Returns the program statuses, the last changed last.
+    def statuses : Array(ProgramStatus)
+      @statuses.values
+    end
+
+    # Sets the working directory (OSC 7) to *directory*, an absolute path or a
+    # `file://` URI. Emits `Event::WorkingDirectory`.
+    #
+    # Raises `ArgumentError` when it is neither.
+    def working_directory=(directory : String | Path) : String
+      text = directory.to_s
+      if text.starts_with?('/')
+        uri = "file://#{System.hostname}#{URI.encode_path(text)}"
+        host, path = System.hostname, text
+      elsif text.starts_with?("file://")
+        uri = text
+        parsed = URI.parse(text)
+        host, path = parsed.host.presence, URI.decode(parsed.path)
+      else
+        raise ArgumentError.new("not an absolute path or file URI: #{text.inspect}")
+      end
+      @working_directory = uri
+      emit Event::WorkingDirectory.new(uri, host, path)
+      text
+    end
+
+    # Returns the shape of the mouse pointer over the terminal, nil for the
+    # default one. The main and the alternate screen have their own.
+    def pointer_shape : PointerShape?
+      pointers.last?
+    end
+
+    # Sets the shape of the mouse pointer (OSC 22), nil for the default one.
+    # Emits `Event::PointerChanged`.
+    def pointer_shape=(shape : PointerShape?) : PointerShape?
+      old = pointer_shape
+      pointers.pop?
+      pointers << shape if shape
+      pointer_changed(old)
+      shape
+    end
+
+    # Sets the shape of the mouse pointer until `#pop_pointer_shape`; the last
+    # 16 are kept.
+    def push_pointer_shape(shape : PointerShape) : Nil
+      old = pointer_shape
+      pointers << shape
+      pointers.shift if pointers.size > POINTER_LEVELS
+      pointer_changed(old)
+    end
+
+    # Takes back the shape of the mouse pointer before the last
+    # `#push_pointer_shape`.
+    def pop_pointer_shape : Nil
+      old = pointer_shape
+      pointers.pop?
+      pointer_changed(old)
+    end
+
+    # Sets the user variable *name* to *value*, nil removes it (OSC 1337
+    # SetUserVar). Emits `Event::UserVar`.
+    def set_user_var(name : String, value : String?) : Nil
+      return if @user_vars[name]? == value
+      if value
+        @user_vars[name] = value
+      else
+        @user_vars.delete(name)
+      end
+      emit Event::UserVar.new(name, value)
+    end
+
+    # Returns the user variables.
+    def user_vars : Hash(String, String)
+      @user_vars.dup
+    end
+
+    # Sets the badge (OSC 1337 SetBadgeFormat). Emits `Event::Badge`.
+    def badge=(text : String) : String
+      unless text == @badge
+        @badge = text
+        emit Event::Badge.new(text)
+      end
+      text
+    end
+
+    # Lights the keyboard LEDs *leds* and no others (DECLL). Emits
+    # `Event::LedsChanged`.
+    def leds=(leds : Leds) : Leds
+      unless leds == @leds
+        @leds = leds
+        emit Event::LedsChanged.new(leds)
+      end
+      leds
+    end
+
+    # Asks the host for *action* on its window (XTWINOPS). Emits
+    # `Event::WindowOp`.
+    def window_action(action : WindowAction) : Nil
+      emit Event::WindowOp.new(action)
+    end
+
+    # Asks the host to move its window to *x*, *y* pixels (XTWINOPS 3). Emits
+    # `Event::WindowMove`.
+    def move_window(x : Int32, y : Int32) : Nil
+      emit Event::WindowMove.new(x, y)
+    end
+
+    # Asks the host for a size of *cols* x *rows* cells, nil keeps one
+    # (XTWINOPS 8, DECCOLM, DECSNLS). Emits `Event::SizeRequest`.
+    def request_size(cols : Int32? = nil, rows : Int32? = nil) : Nil
+      emit Event::SizeRequest.new(cols, rows) if cols || rows
+    end
+
+    # Asks the host for the user's attention (OSC 1337 RequestAttention). Emits
+    # `Event::AttentionRequest`.
+    def request_attention(how : Attention = Attention::Yes) : Nil
+      emit Event::AttentionRequest.new(how)
+    end
+
+    private def pointers : Array(PointerShape)
+      @modes[Mode::AltScreen] ? @alt_pointers : @pointers
+    end
+
+    private def pointer_changed(old : PointerShape?) : Nil
+      shape = pointer_shape
+      emit Event::PointerChanged.new(shape) unless shape == old
+    end
+
+    # Takes back everything the host was told.
+    private def reset_host : Nil
+      self.title = ""
+      self.icon_title = ""
+      self.badge = ""
+      self.leds = Leds::None
+      @titles.clear
+      @working_directory = nil
+      @statuses.keys.each { |id| clear_status(id) }
+      @user_vars.keys.each { |name| set_user_var(name, nil) }
+      old = pointer_shape
+      @pointers.clear
+      @alt_pointers.clear
+      pointer_changed(old)
+    end
+  end
+end
