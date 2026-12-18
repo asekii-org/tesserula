@@ -14,9 +14,6 @@ crystal: ">= 1.22.0"
 license: MIT
 
 dependencies:
-  termutil:
-    github: asekii-org/termutil
-    version: "~> 0.3.5"
   unicode_width:
     github: asekii-org/unicode_width
     version: "~> 1.0"

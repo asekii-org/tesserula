@@ -1,4 +1,5 @@
-require "termutil/base"
+require "../types"
+require "../keys"
 
 module Tesserula::Gestures
   # Modifiers that are lock state rather than held keys.

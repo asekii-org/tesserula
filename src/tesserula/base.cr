@@ -1,9 +1,9 @@
 # API reference of `tesserula/base`, drawn from the doc comments in
 # `src/tesserula/base/`; keep the two in step.
 #
-# Cells, colors, keys, pointer shapes, PNG, UTF-8 and glyphs come from the
-# `termutil` shard (`require "termutil/base"`); `Tesserula::Cell`,
-# `Tesserula::Palette` and the rest are aliases of the `TermUtil` types.
+# Cells (cell.cr), colors (color/), keys (keys.cr), pointer shapes
+# (pointer.cr), PNG (png.cr), UTF-8 (utf8.cr) and glyphs (glyphs.cr) have
+# their API in their doc comments.
 #
 # Key gestures (gestures/combo.cr, gestures/bindings.cr), module Gestures
 #   LOCKS = Keys::LOCKS, .normalize(mods) : Mods (without the locks)
@@ -72,38 +72,14 @@
 #         draw(x.value)
 #       end
 
-require "termutil/base"
+require "./base/types"
+require "./base/utf8"
+require "./base/png"
+require "./base/cell"
+require "./base/color/color"
+require "./base/keys"
+require "./base/pointer"
+require "./base/glyphs"
 require "./base/motion"
 require "./base/gestures/combo"
 require "./base/gestures/bindings"
-
-# Shared value types of tesserula: cells, colors, keys, key
-# gestures, glyph options, PNG coding and motion (springs and tweens).
-module Tesserula
-  alias Rune = TermUtil::Rune
-
-  # Returns a monotonic clock in milliseconds (`TermUtil.now_ms`).
-  def self.now_ms : Float64
-    TermUtil.now_ms
-  end
-
-  alias Attr = TermUtil::Attr
-  alias UnderlineStyle = TermUtil::UnderlineStyle
-  alias LineMark = TermUtil::LineMark
-  alias Cell = TermUtil::Cell
-  alias MultiCell = TermUtil::MultiCell
-  alias Link = TermUtil::Link
-  alias Color = TermUtil::Color
-  alias TrueColor = TermUtil::TrueColor
-  alias Palette = TermUtil::Palette
-  alias ColorNames = TermUtil::ColorNames
-  alias Key = TermUtil::Key
-  alias Mods = TermUtil::Mods
-  alias KeyAction = TermUtil::KeyAction
-  alias KeyEvent = TermUtil::KeyEvent
-  alias Keys = TermUtil::Keys
-  alias PointerShape = TermUtil::PointerShape
-  alias PNG = TermUtil::PNG
-  alias UTF8 = TermUtil::UTF8
-  alias Glyphs = TermUtil::Glyphs
-end
