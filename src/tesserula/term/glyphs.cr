@@ -1,6 +1,6 @@
 module Tesserula
   class Terminal
-    # A glyph drawn from SVG paths, shown for a character of its own
+    # Draws a character of its own from SVG paths
     # (`Terminal#register_glyph`).
     #
     # ```
@@ -11,7 +11,7 @@ module Tesserula
     # term.write('\u{100000}')
     # ```
     class Glyph
-      # A color along a gradient: *offset* from 0.0 to 1.0, *color* as
+      # Returns a color along a gradient: *offset* from 0.0 to 1.0, *color* as
       # `Glyph#fill` takes it, *opacity* from 0.0 to 1.0.
       record Stop, offset : Float64, color : Color | String | Int32 | Nil, opacity : Float64 = 1.0
 
@@ -22,7 +22,7 @@ module Tesserula
         Repeat
       end
 
-      # A paint whose color changes along a line or from a focus to a circle.
+      # Holds a paint whose color changes along a line or from a focus to a circle.
       struct Gradient
         # :nodoc:
         getter kind : String
@@ -53,10 +53,10 @@ module Tesserula
         end
       end
 
-      # An affine transform as SVG's `matrix(a b c d e f)`.
+      # Returns an affine transform as SVG's `matrix(a b c d e f)`.
       alias Transform = {Float64, Float64, Float64, Float64, Float64, Float64}
 
-      # What `#fill` and `#stroke` draw in; nil is the text's
+      # Returns what `#fill` and `#stroke` draw in; nil is the text's
       # foreground, a number a color of the xterm palette.
       alias Paint = Color | String | Int32 | Gradient | Nil
 
@@ -186,7 +186,7 @@ module Tesserula
       end
     end
 
-    # The characters glyphs can be registered for.
+    # Returns the characters glyphs can be registered for.
     GLYPH_CHARS = '\u{100000}'..'\u{1003ff}'
 
     # :nodoc:

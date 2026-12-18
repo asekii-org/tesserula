@@ -22,7 +22,7 @@ module Tesserula
       Below
     end
 
-    # An image placed on the screen (`Terminal#place_image`): anchored at a
+    # Holds an image on the screen (`Terminal#place_image`): anchored at a
     # cell, it scrolls with the text and covers `#cols` x `#rows` cells.
     class Placement
       getter image : Image
@@ -86,11 +86,11 @@ module Tesserula
       end
     end
 
-    # An image that shows in cells instead of at a place
+    # Shows an image in cells instead of at a place
     # (`Terminal#inline_image`): the cells `Terminal#write_image` writes each
     # show their part of it and move, scroll and copy like text.
     class InlineImage
-      # The most columns and rows an inline image can have.
+      # Returns the most columns and rows an inline image can have.
       MAX_CELLS = INDEX_MARKS.size
 
       getter image : Image

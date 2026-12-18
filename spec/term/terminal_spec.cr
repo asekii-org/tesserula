@@ -336,6 +336,33 @@ describe Terminal do
       term.graphics.placements.should be_empty
     end
 
+    it "switches screens without touching the cursor and the text" do
+      term = filled
+      term.switch_screen(true)
+      term.cursor.should eq({5, 3})
+      term.move_to(0, 0)
+      term.write("alt")
+      term.switch_screen(false)
+      term.cursor.should eq({3, 0})
+      term.switch_screen(true)
+      term.row_text(0).should eq "alt"
+      term.switch_screen(false, clear: true)
+      term.switch_screen(true)
+      term.row_text(0).should eq ""
+    end
+
+    it "saves and restores modes" do
+      term = Terminal.new
+      term.save_modes
+      term.set_mode(:insert)
+      term.set_mode(:autowrap, false)
+      term.restore_modes(:autowrap)
+      term.mode?(:autowrap).should be_true
+      term.mode?(:insert).should be_true
+      term.restore_modes
+      term.mode?(:insert).should be_false
+    end
+
     it "writes on several pages" do
       term = Terminal.new(5, 2, Terminal::Options.new(pages: 2))
       term.write("one")

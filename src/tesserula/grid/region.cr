@@ -6,9 +6,11 @@ module Tesserula::Grid
     Underline
   end
 
-  # Returns where a region's text cursor is, in its content, its shape and
-  # its color, nil for the theme's.
-  record Cursor, x : Int32, y : Int32, shape : CursorShape = CursorShape::Block, color : Color? = nil
+  # Returns where a region's text cursor is, in its content, its shape, its
+  # color, nil for the theme's, and the color of the text under a block, nil
+  # for the cell's background.
+  record Cursor, x : Int32, y : Int32, shape : CursorShape = CursorShape::Block, color : Color? = nil,
+    text_color : Color? = nil
 
   # Returns a named rectangle of cells on a `Surface`: it keeps what was
   # painted into it, gets events, and holds child regions drawn over it.

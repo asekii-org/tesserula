@@ -171,6 +171,11 @@ describe Terminal::View do
     shown.show
     shown.color(2, 0).should eq GREEN
     shown.color(4, 0).should eq BLUE
+    term.write("█")
+    term.cursor_back
+    term.colors.cursor_text = "#ff0000"
+    shown.show
+    shown.color(4, 0).should eq RED
     term.set_mode(:reverse_video)
     shown.show
     shown.color(6, 2).should eq WHITE
@@ -288,7 +293,7 @@ describe Terminal::View do
     term.bell
     shown.show
     shown.color(2, 0).should eq WHITE
-    sleep 120.milliseconds
+    shown.surface.run_timers(Tesserula.now_ms + 1000)
     shown.show
     shown.color(2, 0).should eq BLACK
   end

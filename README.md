@@ -88,7 +88,9 @@ Positions count from 0, x before y.
 | DECDWL, DECDHL                             | `line_size=`                                                                     |
 | SCS, SO, SI, SS2, SS3                      | `designate`, `invoke`, `single_shift`                                            |
 | SM, RM, DECSET, DECRST                     | `set_mode`, `mode?`                                                              |
-| mode 1049, NP, PP, DECSSDT, DECSASD        | `alternate_screen=`, `go_to_page`, `status_line=`, `write_status`                |
+| XTSAVE, XTRESTORE                          | `save_modes`, `restore_modes`                                                    |
+| modes 1049, 47, 1047                       | `alternate_screen=`, `switch_screen`                                             |
+| NP, PP, PPA, PPR, PPB, DECSSDT, DECSASD    | `go_to_page`, `show_page`, `status_line=`, `write_status`                        |
 | mode 2026                                  | `update`                                                                         |
 | RIS, DECSTR                                | `reset`, `soft_reset`                                                            |
 | OSC 8                                      | `link`, `link=`, `View#on_link`                                                  |
@@ -99,7 +101,7 @@ Positions count from 0, x before y.
 | kitty multiple cursors                     | `add_cursor`, `remove_cursor`, `clear_cursors`                                   |
 | OSC 4, 5, 10, 11, 12, 104…                 | `colors`                                                                         |
 | OSC 133, 633, SetMark                      | `mark_prompt`, `mark_output`, `mark_command_finished`, `set_mark`                |
-| OSC 0, 1, 2, 7, 9, 22, 52, 99, 777, 1337, 7501, XTWINOPS, DECLL, BEL | `title=`, `working_directory=`, `notify`, `report_status`, `pointer_shape=`, `copy`, `window_action`, `leds=`, `bell`, … |
+| OSC 0, 1, 2, 7, 9, 22, 52, 99, 777, 1337, 7501, XTWINOPS, DECLL, DECSWBV, BEL | `title=`, `working_directory=`, `notify`, `report_status`, `pointer_shape=`, `copy`, `window_action`, `leds=`, `bell_volume=`, `bell`, … |
 
 What a call asks of the host arrives as an event:
 
@@ -108,16 +110,24 @@ term.on(Tesserula::Terminal::Event::Title) { |ev| window.title = ev.text }
 term.on(Tesserula::Terminal::Event::Notification) { |ev| window.notify(ev.title, ev.body) }
 ```
 
-These have no call because an API does not need them:
+These have no call:
 
 - Reports (DSR, DA, DECRQM, XTGETTCAP, …): read `cursor`, `size`, `cell`,
   `mode?`, `colors` and the other getters.
 - Keyboard, mouse, paste and focus encodings: the region gets typed events
   (`Grid::Event::Input`, `Text`, `Paste`, `Press`, `Scroll`, …).
-- Clipboard reads, drag and drop and activation tokens: `Grid::Surface` has
-  them.
-- File transfer, tmux control mode, program resume, VT52 mode and 8-bit
-  controls.
+- Clipboard reads (text only), drag and drop, activation tokens and theme
+  changes: `Grid::Surface` has them.
+- Saving some attributes or one title only (XTPUSHSGR and XTWINOPS 22 with
+  parameters): use `Pen#with`, `title` and `icon_title`.
+- Kitty image ids, numbers, chunks and quotas: you hold the `Image` and the
+  `Placement`.
+- Selection colors (OSC 17, 19): a view has no selection.
+- Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call
+  it.
+- What only a byte stream needs: conformance levels (DECSCL), 8-bit controls and
+  GR character sets, VT52 mode, user-defined keys (DECUDK), checksums, program
+  resume, tmux control mode and file transfer.
 
 ## Differences from a terminal
 

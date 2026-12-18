@@ -1,7 +1,7 @@
 module Tesserula
   class Terminal
-    # A picture to show on terminals (`Terminal#place_image`): one frame, or
-    # several that play as an animation. Pixels are straight RGBA, four bytes
+    # Holds a picture to show on terminals (`Terminal#place_image`): one frame,
+    # or several that play as an animation. Pixels are straight RGBA, four bytes
     # each, rows from the top.
     #
     # ```
@@ -12,7 +12,7 @@ module Tesserula
     # One image may show in many places and on several terminals; changing its
     # frames redraws all of them.
     class Image
-      # The most bytes the frames of one image may take.
+      # Returns the most bytes the frames of one image may take.
       MAX_BYTES = 320 * 1024 * 1024
 
       # Returns the decoder `.decode` hands data to that is not PNG, nil when
@@ -102,7 +102,6 @@ module Tesserula
         @frames[@current].pixels
       end
 
-      # Returns the number of frames.
       def frame_count : Int32
         @frames.size
       end

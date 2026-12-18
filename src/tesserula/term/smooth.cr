@@ -1,6 +1,6 @@
 module Tesserula
   class Terminal
-    # A rectangle of the screen that scrolls by pixels
+    # Scrolls a rectangle of the screen by pixels
     # (`Terminal#smooth_region`): its lines, rows or columns, move as far as
     # whole cells and the rest is drawn between them.
     #
@@ -98,7 +98,7 @@ module Tesserula
       end
     end
 
-    # The most smooth regions at a time.
+    # Returns the most smooth regions at a time.
     MAX_SMOOTH_REGIONS = 4
 
     @smooth = [] of SmoothRegion
@@ -151,7 +151,6 @@ module Tesserula
       region
     end
 
-    # Returns the regions that scroll by pixels.
     def smooth_regions : Array(SmoothRegion)
       sync_smooth
       @smooth.dup

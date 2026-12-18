@@ -101,7 +101,7 @@ module Tesserula
       touch
     end
 
-    # Drops the history and its images (ED 3).
+    # Removes the history and its images (ED 3).
     def clear_history : Nil
       list = @screen.list
       @screen.clear_history
@@ -152,7 +152,6 @@ module Tesserula
       touch
     end
 
-    # Returns the left and right margins.
     def side_margins : {Int32, Int32}
       @screen.lr_margins
     end
@@ -240,7 +239,8 @@ module Tesserula
       @stream_attrs
     end
 
-    # :ditto:
+    # Makes `#change_attributes` and `#reverse_attributes` cover the text
+    # (see `#stream_attributes?`).
     def stream_attributes=(on : Bool) : Bool
       @stream_attrs = on
     end

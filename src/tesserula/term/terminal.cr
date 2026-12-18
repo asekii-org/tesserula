@@ -4,7 +4,7 @@ require "./screen/screen"
 require "./events"
 
 module Tesserula
-  # A terminal screen driven from Crystal: text with colors and attributes,
+  # Holds a terminal screen driven from Crystal: text with colors and attributes,
   # a cursor, margins, scrolling, history, pages, an alternate screen and a
   # status line, hyperlinks, sized text, vector glyphs, images and smooth
   # scrolling regions. Every feature of the escape sequences it stands for
@@ -63,7 +63,6 @@ module Tesserula
       Screen.new(cols, rows, history, @modes, @options.ambiguous)
     end
 
-    # Returns the columns.
     def cols : Int32
       @screen.cols
     end
@@ -108,7 +107,6 @@ module Tesserula
       main.row_text(y)
     end
 
-    # Returns the text of the status line.
     def status_text : String
       @status.row_text(0)
     end

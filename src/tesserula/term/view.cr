@@ -610,8 +610,10 @@ module Tesserula
           x = Math.min(x + UnicodeWidth.of(@preedit.byte_slice(0, @preedit_cursor)), t.cols - 1)
           shape = Grid::CursorShape::Bar
         end
-        color = t.colors.changed?(Palette::CURSOR).try { |rgb| Color.rgb(rgb) }
-        show_cursor(Grid::Cursor.new(x, y, shape, color), blink)
+        color, text = {Palette::CURSOR, Palette::REVERSE_CURSOR}.map do |index|
+          t.colors.changed?(index).try { |rgb| Color.rgb(rgb) }
+        end
+        show_cursor(Grid::Cursor.new(x, y, shape, color, text), blink)
       end
 
       private def shape(style : CursorStyle) : Grid::CursorShape

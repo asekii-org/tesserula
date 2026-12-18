@@ -2,12 +2,19 @@ require "uri"
 
 module Tesserula
   class Terminal
-    # The keyboard LEDs a terminal can light (DECLL).
+    # Returns the keyboard LEDs a terminal can light (DECLL).
     @[Flags]
     enum Leds : UInt8
       NumLock
       CapsLock
       ScrollLock
+    end
+
+    # Returns the volumes of a bell.
+    enum BellVolume
+      Off
+      Low
+      High
     end
 
     # The most titles and pointer shapes their stacks keep, and the most
@@ -22,8 +29,13 @@ module Tesserula
     getter working_directory : String? = nil
     # Returns the badge, a text to show over the terminal.
     getter badge = ""
-    # Returns the keyboard LEDs that are lit.
     getter leds = Leds::None
+
+    # Returns the volume the host should ring the bell at (DECSWBV).
+    property bell_volume = BellVolume::High
+    # Returns the volume the host should ring at for typing near the right
+    # margin (DECSMBV).
+    property margin_bell_volume = BellVolume::High
 
     @titles = [] of {String, String}
     @pointers = [] of PointerShape
@@ -176,7 +188,6 @@ module Tesserula
       emit Event::UserVar.new(name, value)
     end
 
-    # Returns the user variables.
     def user_vars : Hash(String, String)
       @user_vars.dup
     end
@@ -239,6 +250,7 @@ module Tesserula
       self.icon_title = ""
       self.badge = ""
       self.leds = Leds::None
+      @bell_volume = @margin_bell_volume = BellVolume::High
       @titles.clear
       @working_directory = nil
       @statuses.keys.each { |id| clear_status(id) }

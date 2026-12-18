@@ -363,6 +363,7 @@ module Tesserula::Grid
       # cell).
       text = g.bg == 0 ? theme.background_rgba | 0xff000000_u32 : g.bg
       text = g.fg if alike?(text, block) && !alike?(g.fg, block)
+      cursor.text_color.try { |color| text = theme.rgba(color) }
       @inks[i] = g.copy_with(fg: text, bg: block, attr: g.attr & ~Attr::Invisible)
     end
 

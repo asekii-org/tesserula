@@ -1,7 +1,8 @@
 module Tesserula
   class Terminal
-    # The colors a terminal changed from its theme's: the palette, the default
-    # colors, the cursor's and the colors that stand for attributes. Text
+    # Holds the colors a terminal changed from its theme's: the palette, the
+    # default colors, the cursor's, its text's and those that stand for
+    # attributes. Text
     # already written in a changed color changes with it.
     #
     # ```
@@ -14,7 +15,7 @@ module Tesserula
     # or palette indices standing for what they show now; nil takes the theme's
     # back.
     class Colors
-      # The most sets `#push` keeps.
+      # Returns the most sets `#push` keeps.
       MAX_SAVED = 10
 
       @set = {} of UInt32 => Palette::RGB
@@ -36,9 +37,10 @@ module Tesserula
       end
 
       {% for name, index in {
-                              "foreground" => "FOREGROUND",
-                              "background" => "BACKGROUND",
-                              "cursor"     => "CURSOR",
+                              "foreground"  => "FOREGROUND",
+                              "background"  => "BACKGROUND",
+                              "cursor"      => "CURSOR",
+                              "cursor_text" => "REVERSE_CURSOR",
                             } %}
         # Returns the {{ name.id }} color as it shows.
         def {{ name.id }} : Palette::RGB
