@@ -69,6 +69,37 @@ embed.update # after input, `on_wake` or `timeout`
 
 A view fills any region, so several terminals fit on one surface.
 
+## Selecting, searching and copy mode
+
+A view selects text with the mouse: by characters, words (double click), lines
+(triple click) or a block (alt). `View#on_selection` hears of it,
+`copy_on_select` copies it at once and `selectable = false` leaves the mouse to
+your app.
+
+| Action                | Default keys       |                                                        |
+|-----------------------|--------------------|--------------------------------------------------------|
+| `terminal.copy`       | `ctrl+shift+c`     | copies the selection                                   |
+| `terminal.paste`      | `ctrl+shift+v`     | pastes; the region gets `Grid::Event::Paste`           |
+| `terminal.select_all` | `ctrl+shift+a`     | selects the history and the screen                     |
+| `terminal.search`     | `ctrl+shift+f`     | opens the search prompt: Return, Up, Down, Escape      |
+| `terminal.copy_mode`  | `ctrl+shift+space` | moves a cursor with vi's keys: `v` `V` `y` `/` `?` `n` |
+
+A key you bind on the surface before making the view keeps its binding. While
+the prompt or copy mode is open, keys and text do not reach your handlers.
+
+The same without a view or keys:
+
+```crystal
+term.select(0, 0, :words)
+term.extend_selection(10, 2)
+term.selected_text
+term.search("error") # from the bottom up; or a Regex
+term.search_next
+term.start_copy_mode
+term.move_copy_cursor(:word_next, 2)
+term.select_from_copy_cursor(:lines)
+```
+
 ## From escape sequences to calls
 
 Positions count from 0, x before y.
@@ -99,7 +130,7 @@ Positions count from 0, x before y.
 | glyph protocol (APC 25a1)                  | `Glyph`, `register_glyph`                                                        |
 | OSC 2254                                   | `smooth_region`                                                                  |
 | kitty multiple cursors                     | `add_cursor`, `remove_cursor`, `clear_cursors`                                   |
-| OSC 4, 5, 10, 11, 12, 104…                 | `colors`                                                                         |
+| OSC 4, 5, 10, 11, 12, 17, 19, 104…                 | `colors`                                                                         |
 | OSC 133, 633, SetMark                      | `mark_prompt`, `mark_output`, `mark_command_finished`, `set_mark`                |
 | OSC 0, 1, 2, 7, 9, 22, 52, 99, 777, 1337, 7501, XTWINOPS, DECLL, DECSWBV, BEL | `title=`, `working_directory=`, `notify`, `report_status`, `pointer_shape=`, `copy`, `window_action`, `leds=`, `bell_volume=`, `bell`, … |
 
@@ -122,7 +153,6 @@ These have no call:
   parameters): use `Pen#with`, `title` and `icon_title`.
 - Kitty image ids, numbers, chunks and quotas: you hold the `Image` and the
   `Placement`.
-- Selection colors (OSC 17, 19): a view has no selection.
 - Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call
   it.
 - What only a byte stream needs: conformance levels (DECSCL), 8-bit controls and
@@ -142,5 +172,5 @@ These have no call:
 `crystal spec` runs the specs. They draw on the GPU and need EGL with dma-buf
 export. `shard.override.yml` can point the dependencies at local checkouts.
 
-The base, render and grid layers come from asekii, the screen model from
-termutil.
+The render and grid layers were copied from asekii, the base types and the
+screen model from termutil.

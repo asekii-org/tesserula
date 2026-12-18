@@ -62,6 +62,62 @@ private def frame(surface : Grid::Surface, now : Float64 = Tesserula.now_ms) : N
   surface.end_frame
 end
 
+# A user of a terminal on a surface: what it copies and what reaches the app.
+private class Hand
+  getter surface : Grid::Surface
+  getter view : Terminal::View
+  getter heard = [] of String
+  getter copied = [] of String
+  getter typed = [] of String
+  getter keys = [] of Tesserula::KeyEvent
+
+  def initialize(cols : Int32, rows : Int32)
+    @surface = Grid::Surface.new(cols, rows)
+    # The app listens before the view is there.
+    @surface.root.on(Grid::Event::Text) { |ev| @typed << ev.text }
+    @surface.root.on(Grid::Event::Input) { |ev| @keys << ev.key unless ev.key.text_input }
+    @view = Terminal::View.new(@surface.root)
+    @view.on_selection { |text| @heard << text }
+    @surface.copier = ->(text : String) { @copied << text; nil }
+    @surface.focus(@surface.root)
+  end
+
+  def term : Terminal
+    @view.terminal
+  end
+
+  def draw : Nil
+    frame(@surface)
+  end
+
+  def press(x : Int32, y : Int32, mods = Tesserula::Mods::None) : Nil
+    @surface.press(x, y, 0.5, 0.5, 1, mods)
+  end
+
+  def release(x : Int32, y : Int32, mods = Tesserula::Mods::None) : Nil
+    @surface.release(x, y, 0.5, 0.5, 1, mods)
+  end
+
+  def drag(from : {Int32, Int32}, to : {Int32, Int32}, mods = Tesserula::Mods::None) : Nil
+    press(*from, mods)
+    @surface.motion(*to, 0.5, 0.5, mods)
+    release(*to, mods)
+  end
+
+  def type(text : String) : Nil
+    text.each_char { |c| @surface.key(Tesserula::KeyEvent.new(code: c.ord.to_u32, text: c.to_s)) }
+  end
+
+  def key(key : Tesserula::Key) : Nil
+    @surface.key(Tesserula::KeyEvent.new(key))
+  end
+
+  def prompt : String
+    canvas = @surface["#{@surface.root.name}.search"].canvas
+    canvas.cells.join(&.rune.unsafe_chr).rstrip
+  end
+end
+
 private def line(surface : Grid::Surface, y : Int32) : String
   canvas = surface.root.canvas
   (0...canvas.cols).join { |x| canvas.cells[y * canvas.cols + x].rune.unsafe_chr }.rstrip
@@ -296,5 +352,162 @@ describe Terminal::View do
     shown.surface.run_timers(Tesserula.now_ms + 1000)
     shown.show
     shown.color(2, 0).should eq BLACK
+  end
+
+  describe "selecting" do
+    it "selects with the mouse and tells who listens" do
+      hand = Hand.new(12, 3)
+      hand.term.write("one two-x\nthree")
+      hand.drag({4, 0}, {2, 1})
+      hand.heard.should eq ["two-x\nthr"]
+      hand.copied.should be_empty
+      hand.surface.perform("terminal.copy")
+      hand.copied.should eq ["two-x\nthr"]
+      hand.press(0, 0)
+      hand.release(0, 0)
+      hand.term.selection?.should be_false
+      hand.view.copy_selection.should be_false
+    end
+
+    it "selects words, lines and blocks" do
+      hand = Hand.new(12, 3)
+      hand.term.write("one two-x\nthree")
+      hand.drag({5, 0}, {5, 0})
+      hand.term.selection?.should be_false
+      hand.drag({5, 0}, {5, 0})
+      hand.term.selected_text.should eq "two-x"
+      hand.drag({5, 0}, {5, 0})
+      hand.term.selected_text.should eq "one two-x"
+      hand.drag({1, 0}, {2, 1}, Tesserula::Mods::Alt)
+      hand.term.selected_text.should eq "ne\nhr"
+      hand.view.copy_on_select = true
+      hand.drag({0, 0}, {2, 0})
+      hand.copied.should eq ["one"]
+      hand.view.selectable = false
+      hand.term.clear_selection
+      hand.drag({0, 0}, {2, 0})
+      hand.term.selection?.should be_false
+    end
+
+    it "selects text in double width rows and leaves links alone while dragging" do
+      hand = Hand.new(12, 2)
+      opened = 0
+      hand.view.on_link { opened += 1 }
+      hand.term.link("https://example.org", &.write("abcd"))
+      hand.term.line_size = :double_width
+      hand.draw
+      hand.drag({2, 0}, {5, 0})
+      hand.term.selected_text.should eq "bc"
+      opened.should eq 0
+      hand.drag({0, 0}, {0, 0})
+      opened.should eq 1
+    end
+
+    it "draws the selection and the matches" do
+      shown = Shown.new(8, 3)
+      term = shown.term
+      term.cursor_visible = false
+      term.write("\u{a0}b  ab")
+      term.select(2, 0)
+      term.extend_selection(2, 0)
+      shown.show
+      {shown.color(2, 0), shown.color(3, 0)}.should eq({WHITE, BLACK})
+      term.colors.selection_background = "#00ff00"
+      shown.show
+      shown.color(2, 0).should eq GREEN
+      term.clear_selection
+      term.search(/ (?=a)/)
+      shown.show
+      shown.color(3, 0).should eq({255_u8, 135_u8, 0_u8})
+      shown.color(2, 0).should eq BLACK
+    end
+  end
+
+  describe "the search prompt" do
+    it "takes the keys and searches as they come" do
+      hand = Hand.new(30, 3)
+      hand.term.write("foo 1\nbar\nfoo 2\nbaz\nqux")
+      hand.surface.perform("terminal.search")
+      hand.type("fo")
+      hand.view.searching?.should be_true
+      hand.draw
+      hand.prompt.should eq " Search: fo"
+      hand.term.search_pattern.should_not be_nil
+      hand.key(:return)
+      hand.draw
+      hand.term.view_offset.should eq 2
+      hand.type("x")
+      hand.prompt.should eq " Search: fox  (not found)"
+      hand.key(:backspace)
+      hand.prompt.should eq " Search: fo"
+      hand.key(:escape)
+      hand.view.searching?.should be_false
+      hand.term.search_pattern.should be_nil
+      hand.typed.should be_empty
+      hand.keys.should be_empty
+      hand.type("now")
+      hand.typed.should eq ["n", "o", "w"]
+    end
+  end
+
+  describe "copy mode" do
+    it "moves, selects and copies with vi's keys" do
+      hand = Hand.new(20, 3)
+      hand.term.write("hello world\nabc def")
+      hand.surface.perform("terminal.copy_mode")
+      hand.draw
+      line(hand.surface, 0).should eq "hello world    COPY"
+      hand.type("gg2ly")
+      hand.view.copying?.should be_false
+      hand.copied.should be_empty
+      hand.view.start_copy_mode
+      hand.type("ggwve")
+      hand.draw
+      hand.surface.root.cursor.should eq Grid::Cursor.new(10, 0)
+      hand.key(:return)
+      hand.copied.should eq ["world"]
+      hand.heard.should eq ["world"]
+      hand.typed.should be_empty
+      hand.draw
+      line(hand.surface, 0).should eq "hello world"
+    end
+
+    it "searches and ends" do
+      hand = Hand.new(20, 4)
+      hand.term.write("foo 1\nbar\nfoo 2\nbaz")
+      hand.view.start_copy_mode
+      hand.type("?foo")
+      hand.key(:return)
+      hand.term.copy_cursor.should eq({0, 2})
+      hand.type("n")
+      hand.term.copy_cursor.should eq({0, 0})
+      hand.type("N")
+      hand.term.copy_cursor.should eq({0, 2})
+      hand.type("V")
+      hand.key(:escape)
+      hand.view.copying?.should be_true
+      hand.key(:escape)
+      hand.view.copying?.should be_false
+      hand.view.start_copy_mode
+      hand.term.alternate_screen = true
+      hand.draw
+      hand.view.copying?.should be_false
+    end
+
+    it "follows the mouse" do
+      hand = Hand.new(20, 3)
+      hand.term.write("hello world")
+      hand.view.start_copy_mode
+      hand.drag({0, 0}, {4, 0})
+      hand.term.copy_cursor.should eq({4, 0})
+      hand.type("y")
+      hand.copied.should eq ["hello"]
+    end
+  end
+
+  it "shows one terminal per region" do
+    surface = Grid::Surface.new(10, 2)
+    Terminal::View.new(surface.root)
+    expect_raises(ArgumentError) { Terminal::View.new(surface.root) }
   end
 end

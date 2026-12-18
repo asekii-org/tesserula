@@ -338,14 +338,16 @@ module Tesserula::Grid
       @surface.invalidate
     end
 
-    # Calls *block* with each event of type *type* that reaches the region.
-    def on(type : T.class, &block : T ->) : Nil forall T
-      @handlers << ->(ev : Event) do
+    # Calls *block* with each event of type *type* that reaches the region;
+    # with *first*, before the handlers already there (see `Event#claim`).
+    def on(type : T.class, *, first : Bool = false, &block : T ->) : Nil forall T
+      handler = ->(ev : Event) do
         if e = ev.as?(T)
           block.call(e)
         end
         nil
       end
+      first ? @handlers.unshift(handler) : @handlers.push(handler)
     end
 
     # Binds *keys* to the action *action* while the region or a child has
@@ -412,6 +414,7 @@ module Tesserula::Grid
       ev.current = self
       @handlers.each do |h|
         h.call(ev)
+        break if ev.claimed?
       end
     end
 

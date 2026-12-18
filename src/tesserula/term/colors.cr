@@ -1,8 +1,8 @@
 module Tesserula
   class Terminal
     # Holds the colors a terminal changed from its theme's: the palette, the
-    # default colors, the cursor's, its text's and those that stand for
-    # attributes. Text
+    # default colors, the cursor's, its text's, the selection's and those that
+    # stand for attributes. Text
     # already written in a changed color changes with it.
     #
     # ```
@@ -63,6 +63,20 @@ module Tesserula
         # Sets the color {{ name.id }} text in the default foreground shows in.
         def {{ name.id }}=(color : Color | String | Int32 | Nil)
           put(Palette::SPECIAL_{{ name.upcase.id }}, color)
+        end
+      {% end %}
+
+      {% for name in %w[foreground background] %}
+        # Returns the {{ name.id }} of selected text, nil while it shows with
+        # its colors swapped.
+        def selection_{{ name.id }} : Palette::RGB?
+          @set[Palette::SELECTION_{{ name.upcase.id }}]?
+        end
+
+        # Sets the {{ name.id }} of selected text; with only one of the two
+        # set, the other stays the text's own.
+        def selection_{{ name.id }}=(color : Color | String | Int32 | Nil)
+          put(Palette::SELECTION_{{ name.upcase.id }}, color)
         end
       {% end %}
 

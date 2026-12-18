@@ -26,8 +26,10 @@ module Tesserula
     # Returns how a terminal is laid out when it is made: *history* rows
     # kept above the screen, *pages* VT pages (1-6), *reflow* rewrapping
     # text when the columns change, *ambiguous* the width of East Asian
-    # Ambiguous characters (1 or 2).
-    record Options, history : Int32 = 10_000, pages : Int32 = 1, reflow : Bool = true, ambiguous : Int32 = 1
+    # Ambiguous characters (1 or 2), *word_chars* the characters besides
+    # letters and digits that are part of words when selecting.
+    record Options, history : Int32 = 10_000, pages : Int32 = 1, reflow : Bool = true, ambiguous : Int32 = 1,
+      word_chars : String = "-_./~:@?&=%+#"
 
     getter options : Options
 
@@ -296,14 +298,23 @@ module Tesserula
           if m = ref.page.multi(ref.row, x)
             next unless m.dx == 0 && m.dy == 0
           end
-          if t = ref.page.cluster(ref.row, x)
-            io << t
-          else
-            io << (cell.blank? ? ' ' : cell.rune.unsafe_chr)
-          end
+          write_cell(io, ref, x)
         end
       end
       trim ? text.rstrip(' ') : text
+    end
+
+    # Writes the text of cell *x* of *ref* to *io*; a part of an inline image
+    # is blank.
+    private def write_cell(io : IO, ref : Ref, x : Int32) : Nil
+      cell = ref[x]
+      if cell.blank? || Terminal.placeholder?(cell.rune)
+        io << ' '
+      elsif text = ref.page.cluster(ref.row, x)
+        io << text
+      else
+        io << cell.rune.unsafe_chr
+      end
     end
   end
 end
@@ -320,3 +331,6 @@ require "./glyphs"
 require "./smooth"
 require "./extra_cursors"
 require "./host"
+require "./selection"
+require "./search"
+require "./copy_mode"

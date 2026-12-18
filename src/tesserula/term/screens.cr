@@ -220,6 +220,9 @@ module Tesserula
     # colors, modes and everything the host was told (RIS).
     def reset : Nil
       smooth_clear
+      stop_copy_mode
+      clear_selection
+      clear_search
       leave_view
       forget_output_end
       graphics.clear

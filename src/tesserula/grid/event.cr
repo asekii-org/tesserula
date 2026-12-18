@@ -31,6 +31,16 @@ module Tesserula::Grid
       @stopped = true
     end
 
+    # Returns whether a handler kept the event to itself.
+    getter? claimed = false
+
+    # Keeps the event from the handlers after the one that calls it and from
+    # the ancestors of `#current`. Unlike `#stop`, it lets a key go on to type
+    # its text.
+    def claim : Nil
+      @claimed = true
+    end
+
     protected def current=(@current : Region)
     end
 

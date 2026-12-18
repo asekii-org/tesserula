@@ -3,8 +3,9 @@
 #
 #   crystal run examples/tour.cr
 #
-# Type to write, ctrl+l clears, the wheel scrolls the history, ctrl+shift+q
-# quits.
+# Type to write, ctrl+l clears, the wheel scrolls the history, the mouse
+# selects, ctrl+shift+c copies, ctrl+shift+f searches, ctrl+shift+space starts
+# copy mode, ctrl+shift+q quits.
 require "../src/tesserula"
 require "../src/tesserula/window"
 

@@ -1057,7 +1057,7 @@ module Tesserula::Grid
       r = ev.target
       while r
         r.handle(ev)
-        break if ev.stopped? || !ev.bubbles?
+        break if ev.stopped? || ev.claimed? || !ev.bubbles?
         r = r.parent
       end
     end

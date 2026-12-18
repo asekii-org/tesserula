@@ -14,10 +14,16 @@ module Tesserula
     # ```
     #
     # Input goes to the region's handlers as typed events: keys, text, pastes,
-    # the mouse in cells, focus and drops. The view itself only scrolls the
-    # history with the wheel, opens hyperlinks (`#on_link`), puts
-    # `Terminal#copy`'s text on the clipboard and sets the mouse pointer. A
-    # terminal shows in one view at a time.
+    # the mouse in cells, focus and drops. The view itself selects text with the
+    # mouse (`#selectable?`), scrolls the history with the wheel, opens
+    # hyperlinks (`#on_link`), puts `Terminal#copy`'s text on the clipboard and
+    # sets the mouse pointer. While its search prompt or copy mode is open, keys
+    # and text go there and to no other handler. A terminal shows in one view at
+    # a time.
+    #
+    # The region gets the actions `terminal.copy`, `terminal.paste`,
+    # `terminal.select_all`, `terminal.search` and `terminal.copy_mode`, on the
+    # keys of `ACTIONS` where the surface has no binding for them.
     class View
       # Styles a surface may hold before the view has it drop unused ones.
       private STYLE_LIMIT = 32768
@@ -28,13 +34,22 @@ module Tesserula
       private BLINK_MS = 500
       private FLASH_MS = 100
 
-      # What an extra cursor does to the cell it is on.
+      # What shows on a cell besides its own style.
+      @[Flags]
       private enum Mark : UInt8
-        None
-        Block
-        Underline
-        Bar
+        Selected
+        # A match of the search, and the current one.
+        Match
+        Current
+        # An extra cursor: a block, or a line.
+        CursorBlock
+        CursorLine
       end
+
+      # The colors of search matches and of what the view writes over the text.
+      private MATCH_COLOR        = Color.index(0)
+      private MATCH_BACKGROUND   = Color.index(11)
+      private CURRENT_BACKGROUND = Color.index(208)
 
       getter region : Grid::Region
       getter terminal : Terminal
@@ -79,6 +94,7 @@ module Tesserula
 
       # Shows *terminal* in *region* and gives it the region's size.
       def initialize(@region : Grid::Region, @terminal : Terminal = Terminal.new)
+        raise ArgumentError.new("the region already shows a terminal") if @region.own_action?("terminal.copy")
         @region.focusable = true
         @region.idle_cursor = true
         @region.glyphs = @terminal.glyphs
@@ -88,6 +104,7 @@ module Tesserula
         @before_frame = surface.before_frame { draw }
         @on_theme = surface.on_theme { redraw }
         @on_event = @terminal.on_event { |event| heard(event) }
+        add_actions
         listen
         fit
       end
@@ -119,6 +136,10 @@ module Tesserula
       # terminal can then go into another view.
       def close : Nil
         return if @closed
+        stop_copy_mode if copying?
+        close_search if searching?
+        @prompt.try(&.remove)
+        ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
         @closed = true
         surface = @region.surface
         @before_frame.try { |block| surface.off_before_frame(block) }
@@ -141,14 +162,23 @@ module Tesserula
         hear(Grid::Event::Focus) { @region.surface.invalidate; @stale = true }
         hear(Grid::Event::Blur) { @region.surface.invalidate; @stale = true }
         hear(Grid::Event::Scroll) { |ev| wheel(ev) }
-        hear(Grid::Event::Motion) { |ev| hover(link_at(ev.x, ev.y)) }
+        hear(Grid::Event::Press) { |ev| press(ev) }
+        hear(Grid::Event::Motion) do |ev|
+          hover(link_at(ev.x, ev.y))
+          drag(ev)
+        end
+        hear(Grid::Event::Release) { |ev| release(ev) }
         hear(Grid::Event::Leave) { hover(nil) }
         hear(Grid::Event::Click) do |ev|
-          next unless ev.button == 1 && !@link_handlers.empty? && (link = link_at(ev.x, ev.y))
+          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = link_at(ev.x, ev.y))
           @link_handlers.each &.call(link)
           ev.stop
         end
+        hear(Grid::Event::Input) { |ev| captured_key(ev) if capturing? }
+        hear(Grid::Event::Text) { |ev| captured_text(ev, ev.text) if capturing? }
+        hear(Grid::Event::Paste) { |ev| captured_text(ev, ev.text.lines.first? || "", pasted: true) if capturing? }
         hear(Grid::Event::Preedit) do |ev|
+          next if capturing?
           @preedit = ev.text
           @preedit_cursor = ev.cursor.clamp(0, ev.text.bytesize)
           @stale = true
@@ -157,7 +187,28 @@ module Tesserula
       end
 
       private def hear(type : T.class, &block : T ->) : Nil forall T
-        @region.on(T) { |ev| block.call(ev) unless @closed }
+        @region.on(T, first: true) { |ev| block.call(ev) unless @closed }
+      end
+
+      # Whether keys and text are for the search prompt or copy mode.
+      private def capturing? : Bool
+        searching? || copying?
+      end
+
+      private def captured_key(ev : Grid::Event::Input) : Nil
+        ev.claim
+        return if ev.key.action.release?
+        ev.stop if searching? ? search_key(ev.key) : copy_key(ev.key)
+      end
+
+      private def captured_text(ev : Grid::Event, text : String, pasted : Bool = false) : Nil
+        ev.claim
+        ev.stop
+        if searching?
+          type_query(text)
+        elsif !pasted
+          copy_text(text)
+        end
       end
 
       private def fit : Nil
@@ -208,6 +259,7 @@ module Tesserula
       private def draw : Nil
         t = @terminal
         return if t.updating?
+        leave_copy_mode if copying? && !t.copy_mode?
         surface = @region.surface
         measure(surface)
         sync_theme(surface.theme)
@@ -231,6 +283,7 @@ module Tesserula
         canvas.shifts.clear
         canvas.shifts.concat(shifts(t))
         draw_preedit(canvas, t)
+        draw_copy_label(canvas) if copying?
         place_cursor(t)
         surface.invalidate
       end
@@ -267,57 +320,59 @@ module Tesserula
           @links.clear
           @link_tags.clear
         end
-        marks = extra_cursors(t)
+        cursors = extra_cursors(t)
         t.each_view_row do |y, ref|
-          draw_row(canvas, y, ref, marks) if full || ref.flags.dirty?
+          draw_row(canvas, y, ref, row_marks(t, ref, y, cursors)) if full || ref.flags.dirty?
         end
         return unless status = t.status_screen
         ref = status.ref(0)
         draw_row(canvas, t.rows, ref, nil) if full || ref.flags.dirty?
       end
 
-      # The marks of the extra cursors by cell, nil when none show.
-      private def extra_cursors(t : Terminal) : Hash({Int32, Int32}, Mark)?
-        return if t.view_offset > 0
-        list = t.extra_cursors
-        return if list.empty?
-        marks = {} of {Int32, Int32} => Mark
-        list.each do |(x, y, style)|
-          marks[{x, y}] = case shape(style.default? ? t.cursor_style : style)
-                          in .block?     then Mark::Block
-                          in .underline? then Mark::Underline
-                          in .bar?       then Mark::Bar
-                          end
+      # The extra cursors, none while the view shows the history.
+      private def extra_cursors(t : Terminal) : Array({Int32, Int32, Mark})
+        return [] of {Int32, Int32, Mark} if t.view_offset > 0
+        t.extra_cursors.map do |(x, y, style)|
+          {x, y, shape(style.default? ? t.cursor_style : style).block? ? Mark::CursorBlock : Mark::CursorLine}
         end
+      end
+
+      # The marks of the cells of *ref*, row *y* of the view, nil without any.
+      private def row_marks(t : Terminal, ref : Ref, y : Int32, cursors : Array({Int32, Int32, Mark})) : Slice(Mark)?
+        selected = t.selection_span(ref)
+        matches = t.search_spans(ref)
+        return unless selected || !matches.empty? || cursors.any? { |cursor| cursor[1] == y }
+        marks = Slice(Mark).new(ref.page.cols, Mark::None)
+        last = marks.size - 1
+        (selected[0]..Math.min(selected[1], last)).each { |x| marks[x] |= Mark::Selected } if selected
+        matches.each do |(from, to, current)|
+          (from..Math.min(to, last)).each { |x| marks[x] |= current ? Mark::Current : Mark::Match }
+        end
+        cursors.each { |(x, row, mark)| marks[x] |= mark if row == y && x <= last }
         marks
       end
 
       # Copies row *ref* into row *y* of *canvas*.
-      private def draw_row(canvas : Grid::Canvas, y : Int32, ref : Ref, marks : Hash({Int32, Int32}, Mark)?) : Nil
+      private def draw_row(canvas : Grid::Canvas, y : Int32, ref : Ref, marks : Slice(Mark)?) : Nil
         return if y >= canvas.rows
         ref.page.flag(ref.row, RowFlags::Dirty, false)
         canvas.blocks.reject! { |block| block.y == y }
         cols = Math.min(ref.page.cols, canvas.cols)
         if (ref.flags & RowFlags::SIZE).none?
-          cols.times { |x| canvas.cells[y * canvas.cols + x] = grid_cell(canvas, ref, x, y, mark(marks, x, y)) }
+          cols.times { |x| canvas.cells[y * canvas.cols + x] = grid_cell(canvas, ref, x, y, marks ? marks[x] : Mark::None) }
         else
           draw_double(canvas, y, ref, cols, marks)
         end
       end
 
-      private def mark(marks : Hash({Int32, Int32}, Mark)?, x : Int32, y : Int32) : Mark
-        marks.try(&.[{x, y}]?) || Mark::None
-      end
-
       # Copies row *ref* of double width or height: each cell takes two.
-      private def draw_double(canvas : Grid::Canvas, y : Int32, ref : Ref, cols : Int32,
-                              marks : Hash({Int32, Int32}, Mark)?) : Nil
+      private def draw_double(canvas : Grid::Canvas, y : Int32, ref : Ref, cols : Int32, marks : Slice(Mark)?) : Nil
         row = canvas.cells[y * canvas.cols, canvas.cols]
         row.fill(Grid::Cell.new(style: grid_style(Style::DEFAULT)))
         flags = ref.flags
         (cols // 2).times do |i|
           x = 2 * i
-          cell = grid_cell(canvas, ref, i, y, mark(marks, i, y))
+          cell = grid_cell(canvas, ref, i, y, marks ? marks[i] : Mark::None)
           if flags.double_width?
             # A wide character covers four cells: its halves stay blank.
             wide = cell.wide == 0
@@ -387,14 +442,28 @@ module Tesserula
           fg = color(foreground(style))
           bg = color(style.bg)
           ul = style.ul == Palette::UNSET ? nil : color(style.ul)
+          colors = @terminal.colors
+          if mark.selected?
+            chosen = {colors.selection_foreground, colors.selection_background}
+            if chosen[0] || chosen[1]
+              fg, bg = bg, fg if attr.reverse?
+              attr &= ~Attr::Reverse
+              fg = chosen[0].try { |rgb| Color.rgb(rgb) } || fg
+              bg = chosen[1].try { |rgb| Color.rgb(rgb) } || bg
+            else
+              attr ^= Attr::Reverse
+            end
+          end
+          if mark.current? || mark.match?
+            fg, bg = MATCH_COLOR, mark.current? ? CURRENT_BACKGROUND : MATCH_BACKGROUND
+            attr &= ~Attr::Reverse
+          end
           cursor = @terminal.extra_cursor_color || Color.new(Palette::CURSOR)
-          case mark
-          in .none?
-          in .block?
+          if mark.cursor_block?
             fg = @terminal.extra_cursor_text_color || (attr.reverse? ? fg : bg)
             bg = cursor
             attr &= ~Attr::Reverse
-          in .underline?, .bar?
+          elsif mark.cursor_line?
             attr = attr.with_underline(UnderlineStyle::Single)
             ul = cursor
           end
@@ -591,7 +660,7 @@ module Tesserula
 
       # Writes the input method's text, underlined, from the cursor on.
       private def draw_preedit(canvas : Grid::Canvas, t : Terminal) : Nil
-        return if @preedit.empty?
+        return if @preedit.empty? || capturing?
         x, y = t.cursor
         return unless y < canvas.rows && x < canvas.cols
         style = Grid::Style.new(color(Palette::FOREGROUND), color(Palette::BACKGROUND), underline: UnderlineStyle::Single)
@@ -599,6 +668,11 @@ module Tesserula
       end
 
       private def place_cursor(t : Terminal) : Nil
+        return show_cursor(nil, false) if searching?
+        if at = t.copy_cursor
+          x, y = at
+          return show_cursor(0 <= y < t.rows ? Grid::Cursor.new(grid_column(x, y), y) : nil, false)
+        end
         return show_cursor(nil, false) unless t.cursor_visible?
         x, y = t.cursor
         screen = y < t.rows ? t.shown_screen : (t.status_screen || t.shown_screen)
@@ -647,3 +721,7 @@ module Tesserula
     end
   end
 end
+
+require "./view/selection"
+require "./view/search"
+require "./view/copy_mode"
