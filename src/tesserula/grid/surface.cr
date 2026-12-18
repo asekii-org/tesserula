@@ -381,9 +381,16 @@ module Tesserula::Grid
     end
 
     # Calls *block* before each frame with the seconds since the previous
-    # one (0.0 for the first).
-    def before_frame(&block : Float64 ->) : Nil
-      @before << block
+    # one (0.0 for the first); returns it for `#off_before_frame`.
+    def before_frame(&block : Float64 ->) : Proc(Float64, Nil)
+      handler = ->(dt : Float64) { block.call(dt); nil }
+      @before << handler
+      handler
+    end
+
+    # Stops calling *block*, which `#before_frame` returned.
+    def off_before_frame(block : Proc(Float64, Nil)) : Nil
+      @before.delete(block)
     end
 
     # Calls *block* before every frame with the time of the frame in
@@ -493,7 +500,7 @@ module Tesserula::Grid
     end
 
     # :nodoc:
-    # Whether no host shows the pixels of the surface, as in the server,
+    # Whether no host shows the pixels of the surface, as for a remote one
     # whose windows draw their own; views then leave pictures out.
     property? headless = false
 
@@ -664,14 +671,14 @@ module Tesserula::Grid
     # :nodoc:
     #
     # Asks the user a yes-or-no question and calls the proc it gets once
-    # with the answer; returns false when it cannot ask. A `UI::Root`
+    # with the answer; returns false when it cannot ask. The host
     # sets it.
     property confirmer : Proc(String, Proc(Bool, Nil), Bool)?
 
     # Asks the user *question*, to allow or deny, and calls *block* once
     # with the answer (false when the question is dismissed). Returns
-    # false, without calling *block*, when no one can be asked: there is
-    # no `UI::Root` on the surface or another question is open.
+    # false, without calling *block*, when no one can be asked: no
+    # `#confirmer` is set or another question is open.
     def confirm(question : String, &block : Bool ->) : Bool
       return false unless c = @confirmer
       c.call(question, block)
@@ -686,7 +693,7 @@ module Tesserula::Grid
     #
     # Shows the keys that continue the sequence under way: the keys
     # pressed so far and a hint per key that follows; no hints hide them.
-    # A `UI::Root` sets it.
+    # The host sets it.
     property key_hinter : Proc(String, Array(KeyHint), Nil)?
 
     @hinted = false
@@ -796,11 +803,10 @@ module Tesserula::Grid
       invalidate
     end
 
-    # Fires the timers of `#after`, `#every` (and so `SDK::Session#after`,
-    # countdowns, spinners and tooltips) that are due at *now*, in
+    # Fires the timers of `#after`, `#every` that are due at *now*, in
     # milliseconds of `Tesserula.now_ms`.
     #
-    # A window (and the server) calls it before each frame. Without one,
+    # A window calls it before each frame. Without one,
     # call it yourself, before `#begin_frame`; frames alone fire no
     # timers. A spec can pass a time of its own to step a timer; each
     # call fires a due timer once:
@@ -831,7 +837,7 @@ module Tesserula::Grid
     end
 
     # Starts a frame at *now* (milliseconds): moves glides, runs the
-    # `#before_frame` blocks (where a `UI::Root` lays out and paints) and
+    # `#before_frame` blocks (where a `Terminal::View` draws) and
     # the `#on_frame` blocks, and marks the surface clean.
     #
     # A window calls it and `#end_frame` for each frame. Headless code and
@@ -847,7 +853,7 @@ module Tesserula::Grid
       dt = (last = @last_frame) ? (now - last) / 1000.0 : 0.0
       @last_frame = now
       @gliding.reject! { |r| !r.glide(now) }
-      @before.each &.call(dt)
+      @before.dup.each &.call(dt)
       @frames.reject!(&.[0].cancelled?)
       @frames.each { |(t, b)| b.call(now) unless t.cancelled? }
       @dirty = false

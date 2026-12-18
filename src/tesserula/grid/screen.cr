@@ -16,9 +16,10 @@ module Tesserula::Grid
     # region shows.
     record Big, block : Render::Block, top : Int32, bottom : Int32
 
-    # The cursor's cell, shape and whether it is drawn solid, moved *dx*,
-    # *dy* pixels and clipped to the cells *clip* (x0, y0, x1, y1).
-    record Caret, x : Int32, y : Int32, shape : CursorShape, solid : Bool, dx : Int32, dy : Int32,
+    # The cursor's cell, shape, whether it is drawn solid and its color
+    # (RGBA), moved *dx*, *dy* pixels and clipped to the cells *clip* (x0,
+    # y0, x1, y1).
+    record Caret, x : Int32, y : Int32, shape : CursorShape, solid : Bool, rgba : UInt32, dx : Int32, dy : Int32,
       clip : {Int32, Int32, Int32, Int32}
 
     # Cells *x0*...*x1*, *y0*...*y1* drawn *dx* or *dy* pixels moved, the
@@ -59,10 +60,10 @@ module Tesserula::Grid
     @moves = [] of {Int32, Int32, Int32, Grid::Shift}
     # Pictures shown: the region's index, the picture, the content's offset.
     @pictures = [] of {Int32, Picture, Int32, Int32}
-    # The focused region's cursor: its index, cell and shape.
-    @cursor : {Int32, Int32, Int32, CursorShape}? = nil
+    # The focused region's cursor: its index and the cursor, on the surface.
+    @cursor : {Int32, Cursor}? = nil
     # The idle cursors of regions without the focus, the same way.
-    @idle = [] of {Int32, Int32, Int32, CursorShape}
+    @idle = [] of {Int32, Cursor}
     @ox = 0
     @oy = 0
     @cw = 1
@@ -163,9 +164,9 @@ module Tesserula::Grid
       canvas.shifts.each { |s| @moves << {idx, s.x - dx, s.y - dy, s} }
       if c = r.cursor
         if r.focused?
-          @cursor = {idx, c.x - dx, c.y - dy, c.shape}
+          @cursor = {idx, c.copy_with(x: c.x - dx, y: c.y - dy)}
         elsif r.idle_cursor?
-          @idle << {idx, c.x - dx, c.y - dy, CursorShape::Block}
+          @idle << {idx, c.copy_with(x: c.x - dx, y: c.y - dy, shape: CursorShape::Block)}
         end
       end
       r.each_child { |c| draw(c, x0, y0, x1, y1) }
@@ -341,21 +342,22 @@ module Tesserula::Grid
       x1 = Math.min(clip[0] + clip[2], dst[0] + dst[2])
       y1 = Math.min(clip[1] + clip[3], dst[1] + dst[3])
       return if x0 >= x1 || y0 >= y1
-      @views << Render::ImageView.new(p.image, Render::ImageLayer::BelowText, *src, *dst, x0, y0, x1 - x0, y1 - y0)
+      @views << Render::ImageView.new(p.image, p.layer, *src, *dst, x0, y0, x1 - x0, y1 - y0)
     end
 
     private def place_caret(surface : Surface) : Nil
-      @idle.each { |cursor| caret(cursor, false).try { |c| @idle_carets << c } }
-      return unless cursor = @cursor
-      solid = cursor[3].block? && surface.active?
-      return unless c = caret(cursor, solid)
+      theme = surface.theme
+      @idle.each { |(idx, c)| caret(idx, c, false, theme).try { |made| @idle_carets << made } }
+      return unless focused = @cursor
+      idx, cursor = focused
+      solid = cursor.shape.block? && surface.active?
+      return unless c = caret(idx, cursor, solid, theme)
       @caret = c
       return unless solid
       x, y = c.x, c.y
       i = y * @cols + x
       g = @inks[i]
-      theme = surface.theme
-      block = theme.cursor_rgba | 0xff000000_u32
+      block = c.rgba
       # The cell's text shows in its background color, or in its own color
       # where the background looks like the cursor (a selected or reversed
       # cell).
@@ -371,17 +373,18 @@ module Tesserula::Grid
       d < 96
     end
 
-    # The caret of *cursor* (region index, cell, shape), nil where its
-    # region does not show that cell.
-    private def caret(cursor : {Int32, Int32, Int32, CursorShape}, solid : Bool) : Caret?
-      idx, x, y, shape = cursor
+    # The caret of *cursor* of region *idx*, nil where the region does not
+    # show its cell.
+    private def caret(idx : Int32, cursor : Cursor, solid : Bool, theme : Theme) : Caret?
+      x, y, shape = cursor.x, cursor.y, cursor.shape
       clip = @clips[idx]
       x0, y0, x1, y1 = clip
       return unless x0 <= x < x1 && y0 <= y < y1 && @owners[y * @cols + x] == idx
+      rgba = (cursor.color.try { |c| theme.rgba(c) } || theme.cursor_rgba) | 0xff000000_u32
       if s = slide_at(idx, x, y)
-        Caret.new(x, y, shape, solid, s.dx, s.dy, {s.x0, s.y0, s.x1, s.y1})
+        Caret.new(x, y, shape, solid, rgba, s.dx, s.dy, {s.x0, s.y0, s.x1, s.y1})
       else
-        Caret.new(x, y, shape, solid, 0, 0, clip)
+        Caret.new(x, y, shape, solid, rgba, 0, 0, clip)
       end
     end
 

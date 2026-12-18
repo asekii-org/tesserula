@@ -16,9 +16,9 @@ module Tesserula::Grid
   # :nodoc:
   # An image fit into the block of *cols* x *rows* cells at *x*, *y*.
   # *x*, *y*, *cols*, *rows*: the cells it shows on, the rest cut off; *area*: its block in
-  # fractions of cells.
+  # fractions of cells; *layer*: what it is drawn over and under.
   record Picture, x : Int32, y : Int32, cols : Int32, rows : Int32, image : Render::Image, fit : Fit,
-    area : {Float64, Float64, Float64, Float64} do
+    area : {Float64, Float64, Float64, Float64}, layer : Render::ImageLayer = Render::ImageLayer::BelowText do
     def overlaps?(x : Int32, y : Int32, w : Int32, h : Int32) : Bool
       @x < x + w && x < @x + @cols && @y < y + h && y < @y + @rows
     end

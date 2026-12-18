@@ -3,6 +3,9 @@ require "../../src/tesserula/grid"
 
 private alias Grid = Tesserula::Grid
 
+# The default theme's cursor color.
+private CURSOR = Grid::Theme::DEFAULT.cursor_rgba
+
 private def key(char : Char, mods = Tesserula::Mods::None, action = Tesserula::KeyAction::Press) : Tesserula::KeyEvent
   Tesserula::KeyEvent.new(code: char.ord.to_u32, mods: mods, action: action, text: mods.none? ? char.to_s : "")
 end
@@ -269,7 +272,7 @@ describe Grid::Screen do
     r.focus
     screen = Grid::Screen.new
     screen.compose(s, s.root, 8, 16)
-    screen.caret.should eq Grid::Screen::Caret.new(1, 1, Grid::CursorShape::Block, true, 0, 0, {0, 0, 4, 2})
+    screen.caret.should eq Grid::Screen::Caret.new(1, 1, Grid::CursorShape::Block, true, CURSOR, 0, 0, {0, 0, 4, 2})
   end
 
   it "draws an idle cursor hollow while another region has the focus" do
@@ -284,8 +287,8 @@ describe Grid::Screen do
     screen.idle_carets.should be_empty
     a.idle_cursor = true
     screen.compose(s, s.root, 8, 16)
-    screen.idle_carets.should eq [Grid::Screen::Caret.new(1, 1, Grid::CursorShape::Block, false, 0, 0, {0, 0, 4, 2})]
-    screen.caret.should eq Grid::Screen::Caret.new(4, 0, Grid::CursorShape::Block, true, 0, 0, {4, 0, 8, 2})
+    screen.idle_carets.should eq [Grid::Screen::Caret.new(1, 1, Grid::CursorShape::Block, false, CURSOR, 0, 0, {0, 0, 4, 2})]
+    screen.caret.should eq Grid::Screen::Caret.new(4, 0, Grid::CursorShape::Block, true, CURSOR, 0, 0, {4, 0, 8, 2})
     a.focus
     screen.compose(s, s.root, 8, 16)
     screen.idle_carets.should be_empty

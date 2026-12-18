@@ -78,7 +78,7 @@ module Tesserula::Grid
         end
         slide
         views
-        fills(theme)
+        fills
       end
 
       # Ends the frame's damage; returns the frame's rectangles that change,
@@ -183,20 +183,19 @@ module Tesserula::Grid
 
       # The bar, underline or hollow cursors, each clipped to its region; a
       # solid block is in the ink.
-      private def fills(theme : Theme) : Nil
+      private def fills : Nil
         fills = [] of Render::Fill
-        rgba = theme.cursor_rgba | 0xff000000_u32
-        @screen.idle_carets.each { |c| outline(c, rgba, fills) }
+        @screen.idle_carets.each { |c| outline(c, fills) }
         if (c = @screen.caret) && !c.solid
-          outline(c, rgba, fills)
+          outline(c, fills)
         end
         return if fills == @fills
         {@fills, fills}.each &.each { |f| @scene.damage.add(f.x, f.y, f.w, f.h) }
         @fills = fills
       end
 
-      # Adds the fills of caret *c* in *rgba* to *fills*.
-      private def outline(c : Screen::Caret, rgba : UInt32, fills : Array(Render::Fill)) : Nil
+      # Adds the fills of caret *c* to *fills*.
+      private def outline(c : Screen::Caret, fills : Array(Render::Fill)) : Nil
         cw = @scene.cw
         ch = @scene.ch
         b = @scene.border
@@ -214,7 +213,7 @@ module Tesserula::Grid
                 end
         rects.each do |r|
           r = r.intersect(clip)
-          fills << Render::Fill.new(r.x, r.y, r.w, r.h, rgba) unless r.empty?
+          fills << Render::Fill.new(r.x, r.y, r.w, r.h, c.rgba) unless r.empty?
         end
       end
     end
