@@ -119,6 +119,15 @@ module Tesserula
         @link_handlers << ->(link : Link) { block.call(link); nil }
       end
 
+      # Handles *uri* as a click on a hyperlink to it, as a program asks with
+      # OSC 5525; returns `false` when no `#on_link` handler takes links.
+      def open_link(uri : String) : Bool
+        return false if @link_handlers.empty?
+        link = Link.new("", uri)
+        @link_handlers.each &.call(link)
+        true
+      end
+
       # Returns the hyperlink at column *x*, row *y* of the region, nil when
       # there is none.
       def link_at(x : Int32, y : Int32) : Link?

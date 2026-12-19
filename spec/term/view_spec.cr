@@ -151,6 +151,15 @@ describe Terminal::View do
     line(surface, 0).should eq "half"
   end
 
+  it "opens a link a program asks for as a click on it" do
+    view = Terminal::View.new(Grid::Surface.new(10, 2).root)
+    view.open_link("https://example.org").should be_false
+    opened = [] of String
+    view.on_link { |link| opened << link.uri }
+    view.open_link("https://example.org").should be_true
+    opened.should eq ["https://example.org"]
+  end
+
   it "opens hyperlinks and scrolls the history" do
     surface = Grid::Surface.new(10, 2)
     view = Terminal::View.new(surface.root)

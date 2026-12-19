@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- open links programs ask for (OSC 5525)
+
 ## [0.6.0] - 2026-12-19
 
 ### Added
