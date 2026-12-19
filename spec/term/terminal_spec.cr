@@ -90,6 +90,17 @@ describe Terminal do
       expect_raises(ArgumentError) { Terminal::Pen.new(fg: 256) }
     end
 
+    it "saves and restores parts of pens" do
+      term = Terminal.new
+      term.pen = Terminal::Pen.new(fg: 2, bg: 3, bold: true, italic: true)
+      term.push_pen(Terminal::PenParts::Bold | Terminal::PenParts::Foreground)
+      term.pen = Terminal::Pen.new(fg: 4, bg: 5, underline: :curly)
+      term.pop_pen
+      term.pen.should eq Terminal::Pen.new(fg: 2, bg: 5, bold: true, underline: :curly)
+      term.pop_pen
+      term.pen.should eq Terminal::Pen.new(fg: 2, bg: 5, bold: true, underline: :curly)
+    end
+
     it "writes hyperlinks" do
       term = Terminal.new(10, 1)
       term.link("https://example.org", "a") { |t| t.write("x") }
@@ -732,6 +743,24 @@ describe Terminal do
   end
 
   describe "the host" do
+    it "saves the title and the icon title apart" do
+      term = Terminal.new
+      term.title = "t1"
+      term.icon_title = "i1"
+      term.push_title(icon: false)
+      term.push_title(title: false)
+      term.title = "t2"
+      term.icon_title = "i2"
+      term.pop_title
+      {term.title, term.icon_title}.should eq({"t2", "i1"})
+      term.pop_title(title: false)
+      {term.title, term.icon_title}.should eq({"t2", "i1"})
+      term.push_title
+      term.title = "t3"
+      term.pop_title(icon: false)
+      {term.title, term.icon_title}.should eq({"t2", "i1"})
+    end
+
     it "hears what the terminal asks for" do
       term = Terminal.new
       events = [] of Terminal::AnyEvent

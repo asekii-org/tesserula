@@ -7,7 +7,7 @@ from 1, row first.
 | Escape sequences                                                          | Here                                                                                                                             |
 |---------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
 | text, C0 controls                                                         | `write`, `write_ascii`, `repeat`                                                                                                 |
-| SGR, XTPUSHSGR                                                            | `Pen`, `pen=`, `with_pen`, `push_pen`, `pop_pen`                                                                                 |
+| SGR, XTPUSHSGR, XTPOPSGR                                                  | `Pen`, `pen=`, `with_pen`, `push_pen` (also `PenParts`), `pop_pen`                                                               |
 | CUP, CUU, CUD, CUF, CUB, CNL, CPL, HPA, VPA                               | `move_to`, `cursor_up`, …, `next_line`, `previous_line`, `column=`, `row=`                                                       |
 | IND, RI, NEL, DECBI, DECFI                                                | `index`, `reverse_index`, `newline`, `back_index`, `forward_index`                                                               |
 | HT, CBT, HTS, TBC, DECST8C                                                | `tab`, `back_tab`, `set_tab`, `clear_tab`, `clear_tabs`, `reset_tabs`                                                            |
@@ -36,6 +36,7 @@ from 1, row first.
 | OSC 3008                                                                  | `start_context`, `end_context`, `in_context`, `scroll_to_context`                                                                |
 | OSC 133, 633, SetMark                                                     | `mark_prompt`, `mark_output`, `mark_command_finished`, `set_mark`                                                                |
 | OSC 0, 1, 2, 7, 9, 22, 99, 777, 1337, 7501, XTWINOPS, DECLL, DECSWBV, BEL | `title=`, `working_directory=`, `notify`, `report_status`, `pointer_shape=`, `window_action`, `leds=`, `bell_volume=`, `bell`, … |
+| XTWINOPS 22, 23                                                           | `push_title`, `pop_title` (also one of the two)                                                                                  |
 
 ## Without a call
 
@@ -47,8 +48,6 @@ from 1, row first.
 - Control of right-to-left layout (mode 2501, BDSM).
 - Soft fonts (DECDLD): `register_glyph`. ReGIS and Tektronix drawing:
   `place_image`. Printing (MC): print `text`.
-- Saving some attributes or one title only (XTPUSHSGR and XTWINOPS 22 with
-  parameters): use `Pen#with`, `title` and `icon_title`.
 - Kitty image ids, numbers, chunks and quotas: you hold the `Image` and the
   `Placement`.
 - Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call
