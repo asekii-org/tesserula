@@ -70,17 +70,20 @@ class Tesserula::Terminal::View
   end
 
   private def press(ev : Grid::Event::Press) : Nil
+    stop_glide
     @dragged = false
     if ev.button == 2 && selectable?
       @region.surface.paste_selection
       return
     end
     return unless ev.button == 1 && ev.y < @terminal.rows && (selectable? || copying?)
-    x = text_column(ev.x, ev.y)
+    x, y = pointed(ev)
+    y = Math.max(y, 0)
+    x = text_column(x, y)
     @selecting = true
     if copying?
       @terminal.clear_selection
-      @terminal.place_copy_cursor(x, ev.y)
+      @terminal.place_copy_cursor(x, y)
       return
     end
     now = Tesserula.now_ms
@@ -92,19 +95,20 @@ class Tesserula::Terminal::View
            when 3 then SelectionKind::Lines
            else        ev.mods.alt? ? SelectionKind::Block : SelectionKind::Chars
            end
-    @terminal.select(x, ev.y, kind)
+    @terminal.select(x, y, kind)
   end
 
   private def drag(ev : Grid::Event::Motion) : Nil
     return unless @selecting
     return if !@dragged && (last = @pressed) && !copying? && last[0] == ev.col && last[1] == ev.row
     @dragged = true
-    x = text_column(ev.x, ev.y)
+    x, y = pointed(ev)
+    x = text_column(x, y)
     if copying?
       @terminal.select_from_copy_cursor(ev.mods.alt? ? SelectionKind::Block : SelectionKind::Chars) unless @terminal.selection?
-      @terminal.place_copy_cursor(x, ev.y)
+      @terminal.place_copy_cursor(x, y)
     else
-      @terminal.extend_selection(x, ev.y)
+      @terminal.extend_selection(x, y)
     end
     past = ev.y < 0 ? ev.y : Math.max(ev.y - @terminal.rows + 1, 0)
     @edge = {past, x}

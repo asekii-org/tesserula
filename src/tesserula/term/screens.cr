@@ -250,11 +250,15 @@ module Tesserula
     private def fit_screens(cols : Int32 = self.cols) : Nil
       rows = Math.max(@height - (@status_line.writable? ? 1 : 0), 1)
       leave_view
+      # Rewrapping moves the selected text without changing it.
+      selection?
+      @sel_seen = nil
       @pages.each_with_index { |s, i| s.resize(cols, rows, @options.reflow && i == 0) }
       @alt.resize(cols, rows, false)
       @status.resize(cols, 1, false)
       @extra_cursors.clear
       smooth_clear
+      check_selection
     end
   end
 end

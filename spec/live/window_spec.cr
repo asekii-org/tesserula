@@ -183,6 +183,14 @@ private CTRL_SHIFT = Mods::Control | Mods::Shift
 describe "a terminal in a window" do
   it "takes typing, return, backspace and held keys" do
     App.open do |app|
+      app.session.keyboard.press(:a)
+      wait_for("repeats") { app.typed.size > 5 }
+      app.session.keyboard.release(:a)
+      app.settle
+      count = app.typed.size
+      app.settle
+      app.typed.size.should eq count
+      app.update(&.reset)
       app.type("Hello, World! 1+1")
       app.tap(:enter)
       app.type("abc")

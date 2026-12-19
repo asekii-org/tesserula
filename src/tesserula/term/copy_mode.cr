@@ -155,7 +155,9 @@ class Tesserula::Terminal
         clear_selection
       else
         @sel_kind = kind
+        @sel_seen = nil
         damage
+        check_selection
       end
       return
     end
@@ -165,6 +167,7 @@ class Tesserula::Terminal
     @sel_anchor = list.track(Pin.new(pin.page, pin.row, pin.col))
     @sel_head = list.track(Pin.new(pin.page, pin.row, pin.col))
     damage
+    check_selection
   end
 
   # Moves copy mode's cursor to the next match of the search (`#search`)
@@ -196,8 +199,10 @@ class Tesserula::Terminal
       head.page = pin.page
       head.row = pin.row
       head.col = pin.col
+      @sel_seen = nil
     end
     damage
+    check_selection
   end
 
   # The column of the wide character *col* is part of.
