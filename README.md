@@ -49,6 +49,7 @@ window.run
 - [Images, glyphs and smooth scrolling](guides/graphics.md)
 - [The view](guides/view.md): selection, search, copy mode, scrolling, looks
 - [The host](guides/host.md): title, notifications, clipboard, marks, events
+- [Programs](guides/programs.md): a program on a pseudo-terminal, resume reports
 - [Embedding](guides/embedding.md): in an OpenGL app or a toolkit of your own
 - [Protocols](guides/protocols.md): which call stands for which escape sequence
 
