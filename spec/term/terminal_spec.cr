@@ -122,6 +122,17 @@ describe Terminal do
       rows(term).should eq ["a", "漢"]
     end
 
+    it "writes ASCII bytes and tells when the next character wraps" do
+      term = Terminal.new(3, 2)
+      term.write_ascii("abc".to_slice)
+      term.wrap_pending?.should be_true
+      term.link = Tesserula::Link.new("id", "x:y")
+      term.write_ascii("d".to_slice)
+      rows(term).should eq ["abc", "d"]
+      term.cell(0, 1).link.try(&.id).should eq "id"
+      term.wrap_pending?.should be_false
+    end
+
     it "repeats the last character" do
       term = Terminal.new(10, 1)
       term.write("a")
@@ -391,6 +402,18 @@ describe Terminal do
       term.rows.should eq 4
     end
 
+    it "writes on the status line until told otherwise" do
+      term = Terminal.new(10, 4)
+      term.on_status_line = true
+      term.on_status_line?.should be_false
+      term.status_line = :writable
+      term.on_status_line = true
+      term.write("low")
+      term.on_status_line = false
+      term.write("high")
+      {term.status_text, term.row_text(0)}.should eq({"low", "high"})
+    end
+
     it "rewraps text when it resizes" do
       term = Terminal.new(6, 3)
       sizes = [] of {Int32, Int32}
@@ -464,6 +487,7 @@ describe Terminal do
       term.place_image(image, rows: 1, at: {0, 0}).cols.should eq 1
       term.cursor.should eq({2, 5})
       placed.move(3, 3)
+      placed.cell.should eq({3, 3})
       term.placement_cell(placed).should eq({3, 3})
       term.placements.size.should eq 3
       placed.remove

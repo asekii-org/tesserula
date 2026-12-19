@@ -71,6 +71,12 @@ module Tesserula
         @graphics.placements.any?(&.same?(self))
       end
 
+      # Returns the column and row of its cell on its screen; the row is negative
+      # in the history.
+      def cell : {Int32, Int32}
+        {col, index - @list.active_top}
+      end
+
       # Moves the image to the cell at column *x*, row *y* of its screen, or of
       # an image with a `#parent`, *x* columns and *y* rows from that one's.
       #

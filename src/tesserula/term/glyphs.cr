@@ -199,7 +199,12 @@ module Tesserula
     # Raises `ArgumentError` when *char* is not one of `GLYPH_CHARS`.
     def register_glyph(char : Char, glyph : Glyph) : Nil
       raise ArgumentError.new("#{char.inspect} cannot have a glyph") unless GLYPH_CHARS.includes?(char)
-      @glyphs[char.ord.to_u32] = glyph.vector
+      register_glyph(char, glyph.vector)
+    end
+
+    # :nodoc:
+    def register_glyph(char : Char, vector : Glyphs::Vector) : Nil
+      @glyphs[char.ord.to_u32] = vector
       touch
     end
 

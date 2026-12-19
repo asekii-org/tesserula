@@ -43,6 +43,13 @@ module Tesserula
       with_pen(pen) { write(text) }
     end
 
+    # Writes *text*, printable ASCII only (0x20 to 0x7e), at the cursor; the
+    # quickest way to write what comes as bytes.
+    def write_ascii(text : Bytes) : Nil
+      @screen.print_ascii(text)
+      touch
+    end
+
     # Writes *char* at the cursor (see `#write`).
     def write(char : Char) : Nil
       if char.ord < 0x20 || char.ord == 0x7f
@@ -96,6 +103,11 @@ module Tesserula
     def link=(uri : String?) : String?
       @screen.link = uri.try { |u| u.empty? ? nil : Link.new("", u) }
       uri
+    end
+
+    # Makes the text written next the hyperlink *link* (see `#link=`).
+    def link=(link : Link) : Link
+      @screen.link = link
     end
 
     # Makes the text the block writes a hyperlink to *uri* with *id* (see

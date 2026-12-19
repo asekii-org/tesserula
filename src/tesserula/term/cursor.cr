@@ -18,6 +18,12 @@ module Tesserula
       end
     end
 
+    # Returns whether the last column was just written: the next character goes
+    # to the next row.
+    def wrap_pending? : Bool
+      @screen.cursor.pending?
+    end
+
     # Returns the cursor style (DECSCUSR).
     getter cursor_style = CursorStyle::Default
 
