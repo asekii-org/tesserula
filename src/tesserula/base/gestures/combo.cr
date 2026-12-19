@@ -75,7 +75,9 @@ module Tesserula::Gestures
   #
   # `.parse` reads modifiers and a key joined by `+`: `ctrl+shift+t`,
   # `alt+f4`, `ctrl+plus`, `super+space`, `page_up`.
-  record Combo, mods : Mods, key : KeyId do
+  record Combo, mods : Mods, key : KeyId
+
+  struct Combo
     # Words that name a key `+` and blanks cannot write.
     NAMED = {"plus" => '+', "space" => ' '}
 

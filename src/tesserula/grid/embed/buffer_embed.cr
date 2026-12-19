@@ -224,10 +224,9 @@ module Tesserula::Grid
       @waker.try &.call
     end
 
-    # :nodoc:
-    # Reads *frame*'s pixels as straight (not premultiplied) RGBA rows,
-    # top row first, while it is held: what `Fenestra::Surface#blit`
-    # takes.
+    # Returns *frame*'s pixels as straight (not premultiplied) RGBA rows, top
+    # row first, for hosts that cannot show its planes. Call it before
+    # `#recycle`.
     def pixels(frame : Frame) : Bytes
       @egl.make_current
       bytes = GL.read_rgba(frame.width, frame.height, frame.buffer.framebuffer, unpremultiply: true)

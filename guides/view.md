@@ -1,0 +1,107 @@
+# The view
+
+`Terminal::View` draws a terminal in a region and handles what a user does with
+the text: selecting, searching, scrolling, clicking links. Other input goes to
+the region's handlers.
+
+## Shortcuts
+
+| Action                | Default keys       | Does                                             |
+|-----------------------|--------------------|--------------------------------------------------|
+| `terminal.copy`       | `ctrl+shift+c`     | copies the selection                             |
+| `terminal.paste`      | `ctrl+shift+v`     | pastes: the region gets `Event::Paste`           |
+| `terminal.select_all` | `ctrl+shift+a`     | selects the history and the screen               |
+| `terminal.search`     | `ctrl+shift+f`     | opens the search prompt                          |
+| `terminal.copy_mode`  | `ctrl+shift+space` | selects with the keyboard                        |
+
+Keys you bound on the surface before making the view stay yours. Run an action
+with `surface.perform("terminal.copy")`.
+
+## Selection
+
+Drag selects characters, a double click words, a triple click lines, alt+drag a
+block. Held past an edge, a drag scrolls on. A selection goes once its text
+changes.
+
+```crystal
+view.on_selection { |text| puts text }
+view.copy_on_select = true
+view.selectable = false # leaves the mouse to your app
+```
+
+From code, also without a view:
+
+```crystal
+term.select(0, 0)
+term.extend_selection(10, 2)
+term.selected_text
+term.clear_selection
+```
+
+## Search
+
+In the prompt, Return and Up go to the match above, shift+Return and Down to the
+one below, Escape ends it. Lowercase queries ignore case.
+
+```crystal
+term.search("error") # from the bottom up; a Regex works too
+term.search_next
+term.clear_search
+```
+
+## Copy mode
+
+| Keys                                      | Do                                        |
+|-------------------------------------------|-------------------------------------------|
+| `h` `j` `k` `l`, arrows, `w` `b` `e`      | move; a count before repeats: `5j`        |
+| `0` `^` `$`, `gg` `G`, `H` `M` `L`        | go to ends of the row, text and view      |
+| `ctrl+u` `ctrl+d` `ctrl+b` `ctrl+f`       | move by half and whole views              |
+| `[` `]`                                   | go to prompts (see [The host](host.md))   |
+| `v` `V` `ctrl+v`                          | select characters, lines, a block         |
+| `/` `?`, `n` `N`                          | search down and up, next and previous     |
+| `y`, Return                               | copy and leave                            |
+| Escape, `q`                               | drop the selection or leave; leave        |
+
+`term.start_copy_mode`, `move_copy_cursor` and `select_from_copy_cursor` do the
+same from code. While the prompt or copy mode is open, keys and text do not reach
+your handlers.
+
+## Scrolling
+
+```crystal
+view.wheel_rows = 5          # rows a notch, 3 by default
+view.smooth_scroll = false   # whole rows on a touchpad
+view.follow_input = false    # typing leaves the view where it is
+view.scroll_history = false  # your app scrolls
+term.scroll_view(10)         # into the history
+term.scroll_to_bottom
+```
+
+## Links
+
+```crystal
+view.on_link { |link| puts link.uri }
+view.link_at(3, 0)
+```
+
+`Window#serve` opens them in the desktop's program.
+
+## Looks
+
+The theme has the colors, the cursor and the contrast text keeps:
+
+```crystal
+surface.theme = Tesserula::Grid::Theme.new(
+  foreground: "#c8c8d0", background: "#16161c", cursor: "orange",
+  opacity: 0.9, cursor_shape: :bar, cursor_blink: true, minimum_contrast: 3.0)
+view.visual_bell = true
+```
+
+The font belongs to the window or embed:
+
+```crystal
+font = Tesserula::Grid::Font.new("JetBrains Mono", 12.0, features: ["-liga"], line_height: 1.1)
+Tesserula::Window.new(surface, title: "demo", font: font)
+```
+
+A window zooms with ctrl+plus, ctrl+minus and ctrl+0.
