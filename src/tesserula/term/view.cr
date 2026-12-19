@@ -53,8 +53,6 @@ module Tesserula
 
       getter region : Grid::Region
       getter terminal : Terminal
-      # Returns whether the wheel scrolls the history.
-      property? scroll_history = true
       # Returns whether the bell flashes the view, its colors reversed for a
       # moment.
       property? visual_bell = false
@@ -73,12 +71,13 @@ module Tesserula
       @graphics_generation = 0_u64
       @top = -1
       @stale = true
+      # Whether the part of a row the view is scrolled by changed.
+      @shifted = false
       @theme : Grid::Theme? = nil
       @reverse = false
       @flashing = false
       @preedit = ""
       @preedit_cursor = 0
-      @wheel = 0.0
       @link_handlers = [] of Proc(Link, Nil)
       @blink_off = false
       @blink_timer : Grid::Timer? = nil
@@ -146,7 +145,7 @@ module Tesserula
         @on_theme.try { |block| surface.off_theme(block) }
         @on_event.try { |block| @terminal.off(block) }
         @terminal.notify = nil
-        {@blink_timer, @cursor_timer, @animation_timer, @flash_timer}.each &.try(&.cancel)
+        {@blink_timer, @cursor_timer, @animation_timer, @flash_timer, @edge_timer, @glide}.each &.try(&.cancel)
         @region.cursor = nil
         @region.glyphs = nil
       end
@@ -161,22 +160,24 @@ module Tesserula
         hear(Grid::Event::Resize) { fit }
         hear(Grid::Event::Focus) { @region.surface.invalidate; @stale = true }
         hear(Grid::Event::Blur) { @region.surface.invalidate; @stale = true }
-        hear(Grid::Event::Scroll) { |ev| wheel(ev) }
+        hear(Grid::Event::Scroll) { |ev| scroll(ev) }
         hear(Grid::Event::Press) { |ev| press(ev) }
         hear(Grid::Event::Motion) do |ev|
-          hover(link_at(ev.x, ev.y))
+          hover(link_at(*pointed(ev)))
           drag(ev)
         end
         hear(Grid::Event::Release) { |ev| release(ev) }
         hear(Grid::Event::Leave) { hover(nil) }
         hear(Grid::Event::Click) do |ev|
-          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = link_at(ev.x, ev.y))
+          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = link_at(*pointed(ev)))
           @link_handlers.each &.call(link)
           ev.stop
         end
-        hear(Grid::Event::Input) { |ev| captured_key(ev) if capturing? }
-        hear(Grid::Event::Text) { |ev| captured_text(ev, ev.text) if capturing? }
-        hear(Grid::Event::Paste) { |ev| captured_text(ev, ev.text.lines.first? || "", pasted: true) if capturing? }
+        hear(Grid::Event::Input) { |ev| capturing? ? captured_key(ev) : follow(ev) }
+        hear(Grid::Event::Text) { |ev| capturing? ? captured_text(ev, ev.text) : follow(ev) }
+        hear(Grid::Event::Paste) do |ev|
+          capturing? ? captured_text(ev, ev.text.lines.first? || "", pasted: true) : follow(ev)
+        end
         hear(Grid::Event::Preedit) do |ev|
           next if capturing?
           @preedit = ev.text
@@ -217,15 +218,6 @@ module Tesserula
         @stale = true
       end
 
-      private def wheel(ev : Grid::Event::Scroll) : Nil
-        return if !scroll_history? || @terminal.alternate_screen?
-        @wheel += ev.dy
-        rows = @wheel.trunc.to_i
-        @wheel = ev.ended? ? 0.0 : @wheel - rows
-        @terminal.scroll_view(-rows) if rows != 0
-        ev.stop
-      end
-
       private def hover(link : Link?) : Nil
         shape = link && !@link_handlers.empty? ? PointerShape::Pointer : nil
         @region.pointer = shape || @terminal.pointer_shape || PointerShape::Text
@@ -263,7 +255,9 @@ module Tesserula
         surface = @region.surface
         measure(surface)
         sync_theme(surface.theme)
-        return unless @stale || t.generation != @generation
+        # A selection goes once its text changed, which is a change too.
+        t.selection?
+        return unless @stale || @shifted || t.generation != @generation
         @generation = t.generation
         surface.compact_styles if surface.styles.size > STYLE_LIMIT
         reverse = t.mode?(Mode::ReverseVideo) != @flashing
@@ -278,6 +272,7 @@ module Tesserula
         full = t.take_full_damage | (top != @top) | @stale | !@preedit.empty? | (@links.size > LINK_LIMIT)
         @top = top
         @stale = false
+        @shifted = false
         draw_rows(canvas, t, full)
         draw_images(canvas, t)
         canvas.shifts.clear
@@ -630,6 +625,9 @@ module Tesserula
 
       private def shifts(t : Terminal) : Array(Grid::Shift)
         list = [] of Grid::Shift
+        if shift = scroll_shift(t)
+          return list << shift
+        end
         return list if t.view_offset > 0
         scale = @region.surface.scale
         t.smooth_regions.each do |region|
@@ -722,6 +720,7 @@ module Tesserula
   end
 end
 
+require "./view/scrolling"
 require "./view/selection"
 require "./view/search"
 require "./view/copy_mode"

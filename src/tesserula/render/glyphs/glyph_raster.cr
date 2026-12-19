@@ -1,4 +1,5 @@
 require "../gfx"
+require "./font_paints"
 
 # Rasterizes registered glyphs (glyph protocol) into a span of cells:
 # outlines with FreeType, COLR paint graphs composited in premultiplied
@@ -16,7 +17,7 @@ class Tesserula::Render::GlyphRaster
   @visits = 0
   @fg = 0_u32
   @palette = [] of UInt32
-  @outlines = [] of G::Outline
+  @outlines : Array(G::Outline) | FontPaints = [] of G::Outline
   @cw = 0
   @ch = 0
   @ox = 0
@@ -36,14 +37,7 @@ class Tesserula::Render::GlyphRaster
     if colr = reg.colr
       box = colr.clip.try { |c| bounds_of_box(c, base) } || {lx0.to_f, ly0.to_f, lx1.to_f, ly1.to_f}
       canvas(box, lx0, ly0, lx1, ly1) || return
-      @fg = fg
-      @palette = colr.palette
-      @outlines = reg.outlines
-      @visits = 0
-      dst = Slice(Float32).new(@cw * @ch * 4, 0_f32)
-      clip = colr.clip.try { |c| box_mask(c, base) }
-      paint(colr.root, base, clip, dst)
-      color_result(dst)
+      graph(colr, reg.outlines, base, fg)
     else
       o = reg.outlines[0]? || return
       b = o.bounds || return
@@ -51,6 +45,31 @@ class Tesserula::Render::GlyphRaster
       canvas(box, lx0, ly0, lx1, ly1) || return
       gray_result(coverage(o, base))
     end
+  end
+
+  # Draws color glyph *gid* of a font, as large as fits in *width* x *height*
+  # pixels and centered; nil when nothing shows.
+  def render(font : FontPaints, gid : UInt32, width : Int32, height : Int32, fg : UInt32) : Result?
+    colr = font.glyph?(gid) || return
+    b = colr.clip || font.box(gid)
+    w = b.x1 - b.x0
+    h = b.y1 - b.y0
+    return unless w > 0 && h > 0
+    s = Math.min(width / w, height / h)
+    base = G::Affine.new(s, 0.0, 0.0, -s, (width - w * s) / 2 - b.x0 * s, (height - h * s) / 2 + b.y1 * s)
+    canvas({0.0, 0.0, width.to_f, height.to_f}, 0, 0, width, height) || return
+    graph(colr, font, base, fg)
+  end
+
+  # Draws the paint graph *colr* over *outlines* through *base* on the canvas.
+  private def graph(colr : G::COLR, outlines : Array(G::Outline) | FontPaints, base : G::Affine, fg : UInt32) : Result?
+    @fg = fg
+    @palette = colr.palette
+    @outlines = outlines
+    @visits = 0
+    dst = Slice(Float32).new(@cw * @ch * 4, 0_f32)
+    paint(colr.root, base, colr.clip.try { |c| box_mask(c, base) }, dst)
+    color_result(dst)
   end
 
   # Font units (Y up) to span pixels (Y down) per the registration's
@@ -129,7 +148,7 @@ class Tesserula::Render::GlyphRaster
       x, y = m.apply(p.x.to_f, p.y.to_f)
       LibFT::Vector.new(x: ((x - @ox) * 64).round.to_i64, y: ((@ch - (y - @oy)) * 64).round.to_i64)
     end
-    tags = Slice(UInt8).new(n) { |i| o.points[i].on ? 1_u8 : 0_u8 }
+    tags = Slice(UInt8).new(n) { |i| (p = o.points[i]).on ? 1_u8 : p.cubic ? 2_u8 : 0_u8 }
     ends = Slice(UInt16).new(o.ends.size) { |i| o.ends[i].to_u16 }
     outline = LibFT::Outline.new(n_contours: ends.size.to_u16, n_points: n.to_u16, points: pts.to_unsafe,
       tags: tags.to_unsafe, contours: ends.to_unsafe, flags: 0)

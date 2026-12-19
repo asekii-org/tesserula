@@ -202,7 +202,7 @@ module Tesserula::Render::Glyphs
     # Parses *colr* (version at most *max_version*) over *outlines*
     # outlines and the palette of *cpal*.
     def self.parse(colr : Bytes, cpal : Bytes, outlines : Int32, max_version : Int32) : COLR
-      Parser.new(Reader.new(colr), CPAL.parse(cpal), outlines, max_version).parse
+      Parser.new(Reader.new(colr), CPAL.parse(cpal), outlines, max_version).load.parse
     end
 
     # :nodoc:
@@ -223,7 +223,8 @@ module Tesserula::Render::Glyphs
       def initialize(@r : Reader, @palette : Array(UInt32), @outlines : Int32, @max_version : Int32)
       end
 
-      def parse : COLR
+      # Reads the tables' directories, which `#parse` and `#glyph?` need.
+      def load : self
         version = @r.u16(0).to_i32
         Glyphs.malformed if version > @max_version
         n0 = @r.u16(2).to_i32
@@ -253,8 +254,20 @@ module Tesserula::Render::Glyphs
           end
           @vars = Variations.parse(@r, @r.u32(26), @r.u32(30))
         end
+        self
+      end
+
+      # The paint graph of base glyph 0, solid in the foreground without one.
+      def parse : COLR
         root, clip = base(0, 0) || {PaintGlyph.new(0, solid(0xffff_u16, 1.0)), nil}
         Glyphs.malformed if @outlines == 0
+        COLR.new(root, clip, @palette, @foreground)
+      end
+
+      # The paint graph of base glyph *gid*, nil when it has none. Whether it
+      # uses the foreground counts for every glyph asked for so far.
+      def glyph?(gid : Int32) : COLR?
+        root, clip = base(gid, 0) || return
         COLR.new(root, clip, @palette, @foreground)
       end
 

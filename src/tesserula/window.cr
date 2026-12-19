@@ -9,6 +9,9 @@ module Tesserula
   # `#title=`, `#font=`, `#zoom=`, `#notify`, `#fullscreen=`, `#maximized=`,
   # `#minimize` and `#icon=` may be called from any thread.
   #
+  # The windows of a process share one connection to the compositor, which only
+  # one thread may use: make and run one `Window` per process.
+  #
   # F12 saves a screenshot and Shift+F12 starts and stops a recording into
   # *captures*; so do `#screenshot`, `#record` and the environment
   # variables `FENESTRA_SCREENSHOT`, `FENESTRA_RECORD` and `FENESTRA_CLOSE`.

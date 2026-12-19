@@ -26,6 +26,8 @@ def gradient(width : Int32, height : Int32, shift : Int32 = 0) : Bytes
   pixels
 end
 
+PROMPT = "> "
+
 surface = Tesserula::Grid::Surface.new(80, 26)
 view = Terminal::View.new(surface.root)
 window = Tesserula::Window.new(surface, title: "tesserula", cells: {80, 26})
@@ -70,9 +72,19 @@ term.update do
   term.line_size = :double_width
   term.write("double width\n\n")
   term.report_status(:done, title: "tour")
-  term.write_status { |line| line.write(" ctrl+l clears   ctrl+shift+q quits ", Pen.new(reverse: true)) }
-  term.write("> ")
+  term.write(PROMPT)
 end
+
+# The status line holds what fits: write it again for each width.
+status = -> do
+  term.write_status do |line|
+    line.carriage_return
+    line.erase_line
+    line.write(" ctrl+l clears   ctrl+shift+q quits ", Pen.new(reverse: true))
+  end
+end
+status.call
+term.on(Terminal::Event::Resized) { status.call }
 
 surface.root.on(Tesserula::Grid::Event::Text) { |ev| term.write(ev.text) }
 surface.root.on(Tesserula::Grid::Event::Paste) { |ev| term.write(ev.text) }
@@ -80,17 +92,22 @@ surface.root.on(Tesserula::Grid::Event::Input) do |ev|
   next if ev.key.action.release?
   case ev.key.key
   when .try &.return?
-    term.write("\n> ")
+    term.write("\n#{PROMPT}")
   when .try &.backspace?
-    term.backspace
-    term.erase_chars
+    x, y = term.cursor
+    # A wide character takes two cells.
+    width = x > 1 && term.cell(x - 1, y).attr.wdummy? ? 2 : 1
+    if x > PROMPT.size
+      term.cursor_back(width)
+      term.erase_chars(width)
+    end
   end
 end
 
 surface.action("clear", "Clear the screen") do
   term.erase_display(:all)
   term.move_to(0, 0)
-  term.write("> ")
+  term.write(PROMPT)
 end
 surface.action("quit", "Quit the tour") { window.close }
 surface.bind("ctrl+l", "clear")

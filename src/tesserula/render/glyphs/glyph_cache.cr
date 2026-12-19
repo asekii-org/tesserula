@@ -66,6 +66,8 @@ module Tesserula::Render
     # paint uses it); left and top place them in the span.
     @registered = {} of {UInt64, UInt64, Int32, Int32, Int32, UInt32} => AtlasGlyph?
     @vectors = {} of {UInt64, Int32, Int32, UInt32} => AtlasGlyph?
+    # The color paint graphs of each face, nil for faces without.
+    @paints = {} of Int32 => FontPaints?
     @raster : GlyphRaster
     @canvas : Font::SpriteCanvas
 
@@ -149,6 +151,7 @@ module Tesserula::Render
 
     private def build_outline(key : {UInt16, UInt32}, face_id : Int32, gid : UInt32) : OutlineGlyph?
       face = @fonts.faces[face_id]
+      return @outlines[key] = nil if paints(face_id).try(&.glyph?(gid))
       return @outlines[key] = nil unless font = Outlines.font(@fonts.library, face)
       instances = emit_into(font, gid, Style.new)
       return nil if @full
@@ -159,6 +162,10 @@ module Tesserula::Render
       layered = color?(font, gid)
       x0, y0, x1, y1 = bounds(instances)
       @outlines[key] = OutlineGlyph.new(font, gid, template, instances.empty?, layered, size, slant, x0, y0, x1, y1)
+    end
+
+    private def paints(face_id : Int32) : FontPaints?
+      @paints.fetch(face_id) { @paints[face_id] = FontPaints.load(@fonts.faces[face_id].ft) }
     end
 
     # Whether the glyph has color layers of its own.
@@ -249,7 +256,12 @@ module Tesserula::Render
                              span : Int32, lay : Layout) : AtlasGlyph?
       face = @fonts.faces[face_id]
       ag = nil
-      if slot = face.render(gid, lay.sx, lay.sy)
+      if (font = paints(face_id)) && font.glyph?(gid)
+        # The key holds no foreground: what a font paints in it shows white.
+        if drawn = @raster.render(font, gid, span * lay.cell_w, lay.height, 0xffffffff_u32)
+          ag = store_registered(drawn)
+        end
+      elsif slot = face.render(gid, lay.sx, lay.sy)
         bm = slot.value.bitmap
         w = bm.width.to_i32
         h = bm.rows.to_i32

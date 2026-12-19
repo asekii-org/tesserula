@@ -1,5 +1,5 @@
 name: tesserula
-version: 0.1.0
+version: 0.2.0
 
 authors:
   - shpeckman
@@ -23,6 +23,11 @@ dependencies:
   fenestra:
     github: asekii-org/fenestra
     version: "~> 0.2.0"
+
+development_dependencies:
+  poltergeist:
+    github: asekii-org/poltergeist
+    version: "~> 0.6.1"
 
 libraries:
   freetype2: ">= 26.0"

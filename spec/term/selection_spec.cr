@@ -70,6 +70,36 @@ describe Terminal do
       t.search("b").should be_true
     end
 
+    it "goes when its text changes, and stays when other text does" do
+      t = term(6, 3)
+      t.write("one\ntwo\nthree")
+      t.select(0, 1)
+      t.extend_selection(2, 1)
+      t.move_to(0, 0)
+      t.write("ONE")
+      t.selected_text.should eq "two"
+      t.resize(8, 3)
+      t.selected_text.should eq "two"
+      t.move_to(1, 1)
+      t.write("W")
+      t.selection?.should be_false
+      t.select(0, 2, :words)
+      t.erase_display(:all)
+      t.selected_text.should be_nil
+    end
+
+    it "selects the same place of double width rows in a block" do
+      t = term(12, 3)
+      t.write("abcdefghijkl\nmnopqr")
+      t.line_size = :double_width
+      t.write("\nstuvwxyzABCD")
+      t.select(2, 0, :block)
+      t.extend_selection(2, 1) # columns 4 and 5 of the others
+      t.selected_text.should eq "cdef\nno"
+      t.extend_selection(7, 2)
+      t.selected_text.should eq "cdefgh\nnop\nuvwxyz"
+    end
+
     it "ends with a reset" do
       t = term(5, 2)
       t.write("1\n2\n3")
