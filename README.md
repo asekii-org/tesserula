@@ -76,6 +76,10 @@ A view selects text with the mouse: by characters, words (double click), lines
 `copy_on_select` copies it at once and `selectable = false` leaves the mouse to
 your app.
 
+The wheel scrolls the history by `wheel_rows` (3) a notch, a touchpad by pixels
+(`smooth_scroll`). Typing and pasting show the screen again (`follow_input`).
+`scroll_history = false` leaves scrolling to your app.
+
 | Action                | Default keys       |                                                        |
 |-----------------------|--------------------|--------------------------------------------------------|
 | `terminal.copy`       | `ctrl+shift+c`     | copies the selection                                   |
@@ -164,13 +168,18 @@ These have no call:
 - `"\n"` also returns to the first column. `set_mode(:newline, false)` moves
   straight down.
 - Images show over the text unless `layer:` says otherwise.
+- Make one `Window` per process: several fight over the one connection to the
+  compositor. Several terminals fit in one window.
 - Call a terminal only on the thread that runs its surface; from others, go
   through `Grid::Surface#update`.
 
 ## Development
 
 `crystal spec` runs the specs. They draw on the GPU and need EGL with dma-buf
-export. `shard.override.yml` can point the dependencies at local checkouts.
+export, and a color emoji font. `spec/live` uses a terminal in a real window, in
+a headless [sway](https://swaywm.org) with a virtual keyboard and pointer; it is
+skipped without sway, and `TESSERULA_SHOTS=DIR` saves a screenshot per example.
+`crystal run --release bench/frames.cr` times frames. `shard.override.yml` can point the dependencies at local checkouts.
 
 The render and grid layers were copied from asekii, the base types and the
 screen model from termutil.

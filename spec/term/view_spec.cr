@@ -353,6 +353,36 @@ describe Terminal::View do
     shown.color(0, 0).should eq GREEN
   end
 
+  it "draws into a host's framebuffer, only what changed the second time" do
+    egl = Tesserula::Render::EGL.new
+    egl.make_current
+    surface = Grid::Surface.new
+    view = Terminal::View.new(surface.root)
+    embed = Grid::GLEmbed.new(surface, Grid::Font.new("monospace", 12.0), padding: 0)
+    cw, ch = embed.cell_width, embed.cell_height
+    embed.resize(10 * cw, 4 * ch)
+    view.terminal.cursor_visible = false
+    view.terminal.place_image(solid(BLUE), cols: 2, rows: 1, at: {4, 2})
+    view.terminal.write("  ", Terminal::Pen.new(bg: "#ff0000"))
+    target = Tesserula::Render::GL::Framebuffer.new(10 * cw, 4 * ch, Tesserula::Render::GL::NEAREST)
+    embed.draw(target.id).should be_nil
+    at = ->(x : Int32, y : Int32) do
+      i = ((y * ch + ch // 2) * 10 * cw + x * cw + cw // 2) * 4
+      pixels = target.read_rgba
+      {pixels[i], pixels[i + 1], pixels[i + 2]}
+    end
+    {at.call(0, 0), at.call(4, 2)}.should eq({RED, BLUE})
+    view.terminal.move_to(0, 3)
+    view.terminal.write("  ", Terminal::Pen.new(bg: "#00ff00"))
+    damage = embed.draw(target.id, 1).should_not be_nil
+    damage.should_not be_empty
+    damage.all? { |r| r.y >= 2 * ch }.should be_true
+    at.call(0, 3).should eq GREEN
+    target.delete
+    embed.close
+    egl.close
+  end
+
   it "draws color emoji" do
     shown = Shown.new(8, 2)
     shown.term.cursor_visible = false
