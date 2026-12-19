@@ -15,8 +15,8 @@ class Tesserula::Window
   # The notification of each id that is on the desktop.
   @notes_by_id = {} of String => Shown
 
-  # Does for the terminal of *view* what it asks of its window: takes its title,
-  # shows its notifications, opens clicked links, and minimizes, maximizes,
+  # Does for the terminal of *view* what it asks of its window: takes its title
+  # and app id, shows its notifications, opens clicked links, and minimizes, maximizes,
   # resizes or raises the window. Turn off what your app handles itself.
   #
   # ```
@@ -29,12 +29,17 @@ class Tesserula::Window
   # Wayland lets no program move its window, lower it or light the keyboard's
   # LEDs, and the compositor decides whether a window may come to the front.
   # The badge, program statuses and user variables are left to your app.
-  def serve(view : Terminal::View, *, title : Bool = true, notifications : Bool = true, links : Bool = true,
+  def serve(view : Terminal::View, *, title : Bool = true, app_id : Bool = true, notifications : Bool = true, links : Bool = true,
             actions : Bool = true, size : Bool = true) : Nil
     term = view.terminal
     if title
       self.title = term.title unless term.title.empty?
       term.on(Terminal::Event::Title) { |ev| self.title = ev.text }
+    end
+    if app_id
+      own = self.app_id
+      self.app_id = term.app_id unless term.app_id.empty?
+      term.on(Terminal::Event::AppId) { |ev| self.app_id = ev.id.presence || own }
     end
     if notifications
       term.on(Terminal::Event::Notification) { |ev| notify(ev.notification) }

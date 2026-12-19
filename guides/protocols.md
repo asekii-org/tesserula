@@ -25,6 +25,7 @@ from 1, row first. Each guide lists the sequences, their form and the call.
 | [Colors](protocols/colors.md)                            | OSC 4, 5, 10-14, 17, 19, 21, 104…, 30001, 30101, XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS |
 | [Multiple cursors](protocols/multiple_cursors.md)        | kitty multiple cursors                                        |
 | [Titles](protocols/titles.md)                            | OSC 0, 1, 2, XTWINOPS 22, 23                                  |
+| [App id](protocols/app_id.md)                            | OSC 176                                                       |
 | [Window and bell](protocols/window.md)                   | XTWINOPS, DECSLPP, DECSCPP, DECCOLM, DECSNLS, DECLL, DECSWBV, DECSMBV, BEL |
 | [Hyperlinks](protocols/hyperlinks.md)                    | OSC 8                                                         |
 | [Sized text](protocols/sized_text.md)                    | OSC 66                                                        |

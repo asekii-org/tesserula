@@ -443,11 +443,15 @@ describe "a terminal in a window" do
     end
   end
 
-  it "serves the terminal: title, size and state of the window" do
+  it "serves the terminal: title, app id, size and state of the window" do
     App.open do |app|
       app.window.serve(app.view)
       app.update(&.title=("served"))
       wait_for("title") { app.session.windows.any?(&.title.== "served") }
+      app.update(&.app_id=("org.example.served"))
+      wait_for("app id") { app.session.windows.any?(&.app_id.== "org.example.served") }
+      app.update(&.app_id=(""))
+      wait_for("own app id") { app.session.windows.any?(&.app_id.== "tesserula") }
       app.session.command("floating enable")
       app.settle
       app.update(&.request_size(50, 12))

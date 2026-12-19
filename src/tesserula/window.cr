@@ -465,6 +465,22 @@ module Tesserula
       title
     end
 
+    # Returns the Wayland app id desktops and compositors know the window by.
+    def app_id : String
+      @lock.synchronize { @app_id }
+    end
+
+    # Sets the Wayland app id, which notifications also go by; any thread may
+    # call it. A dock keeps its own.
+    def app_id=(app_id : String) : String
+      @lock.synchronize do
+        return app_id if app_id == @app_id
+        @app_id = app_id
+      end
+      request(&.app_id=(app_id))
+      app_id
+    end
+
     # Whether text selected in the window becomes the primary selection
     # and the middle button pastes it (`Grid::Surface#select`,
     # `Grid::Surface#paste_selection`); true by default. Any thread may set

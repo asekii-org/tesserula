@@ -450,6 +450,7 @@ describe Terminal do
     it "resets" do
       term = filled
       term.title = "t"
+      term.app_id = "org.example.app"
       term.colors[1] = "#123456"
       term.set_margins(1, 2)
       term.place_image(image)
@@ -459,6 +460,7 @@ describe Terminal do
       term.reset
       rows(term).should eq ["", "", "", ""]
       term.title.should be_empty
+      term.app_id.should be_empty
       term.placements.should be_empty
       term.colors.changed?(1_u32).should be_nil
     end
@@ -794,6 +796,7 @@ describe Terminal do
       term.title = "two"
       term.pop_title
       term.icon_title = "icon"
+      term.app_id = "org.example.app"
       term.write("\a")
       term.copy("text", :primary)
       note = term.notify("done", "all of it")
@@ -813,7 +816,7 @@ describe Terminal do
       term.request_attention(:once)
       events.should eq [
         Event::Title.new("one"), Event::Title.new("two"), Event::Title.new("one"), Event::IconTitle.new("icon"),
-        Event::Bell.new, Event::Clipboard.new(:primary, "text"), Event::Notification.new(note),
+        Event::AppId.new("org.example.app"), Event::Bell.new, Event::Clipboard.new(:primary, "text"), Event::Notification.new(note),
         Event::StatusChanged.new("", Terminal::ProgramStatus.new("", :working, progress: 100)),
         Event::StatusChanged.new("", nil), Event::PointerChanged.new(:text), Event::PointerChanged.new(:wait),
         Event::PointerChanged.new(:text), Event::UserVar.new("k", "v"), Event::Badge.new("b"),
@@ -822,7 +825,7 @@ describe Terminal do
       ] of Terminal::AnyEvent
       term.off(handler)
       term.bell
-      events.size.should eq 19
+      events.size.should eq 20
     end
 
     it "shares clipboard data of any type" do

@@ -13,7 +13,7 @@ term.on_event { |ev| p ev } # all of them
 | Asked with                                           | Acted on by                  |
 |------------------------------------------------------|------------------------------|
 | `copy`, `read_clipboard`, `pointer_shape=`, `bell`   | the view (bell: `visual_bell`) |
-| `title=`, `notify`, links, `window_action`, `request_attention`, `request_size` | `Window#serve` |
+| `title=`, `app_id=`, `notify`, links, `window_action`, `request_attention`, `request_size` | `Window#serve` |
 | `badge=`, `leds=`, `report_status`, `set_user_var`, `working_directory=`, `icon_title=`, marks and contexts | your app |
 
 ```crystal

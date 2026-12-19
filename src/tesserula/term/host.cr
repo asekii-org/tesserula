@@ -25,6 +25,9 @@ module Tesserula
 
     getter title = ""
     getter icon_title = ""
+    # Returns the app id the program asked its window for, "" for the host's
+    # own.
+    getter app_id = ""
     # Returns the working directory's URI, nil when it was not set.
     getter working_directory : String? = nil
     # Returns the badge, a text to show over the terminal.
@@ -59,6 +62,17 @@ module Tesserula
         emit Event::IconTitle.new(text)
       end
       text
+    end
+
+    # Sets the app id the desktop knows the window by and matches to a
+    # `.desktop` file (OSC 176); "" gives back the host's own. Emits
+    # `Event::AppId`.
+    def app_id=(id : String) : String
+      unless id == @app_id
+        @app_id = id
+        emit Event::AppId.new(id)
+      end
+      id
     end
 
     # Saves the title, the icon title or both on a stack of the last 10
@@ -283,6 +297,7 @@ module Tesserula
     private def reset_host : Nil
       self.title = ""
       self.icon_title = ""
+      self.app_id = ""
       self.badge = ""
       self.leds = Leds::None
       @bell_volume = @margin_bell_volume = BellVolume::High

@@ -73,6 +73,8 @@ module Tesserula
       record Title, text : String
       # The icon title changed (`Terminal#icon_title=`).
       record IconTitle, text : String
+      # The app id changed; "" is the host's own (`Terminal#app_id=`).
+      record AppId, id : String
       # The terminal took a new size of *cols* x *rows* cells, or its cells
       # another size in pixels (`Terminal#cell_pixels`).
       record Resized, cols : Int32, rows : Int32
@@ -132,7 +134,7 @@ module Tesserula
     end
 
     # :nodoc:
-    alias AnyEvent = Event::Bell | Event::Title | Event::IconTitle | Event::Resized | Event::SizeRequest |
+    alias AnyEvent = Event::Bell | Event::Title | Event::IconTitle | Event::AppId | Event::Resized | Event::SizeRequest |
                      Event::ColorsChanged | Event::Clipboard | Event::ClipboardRead | Event::ClipboardTypes |
                      Event::ContextStarted | Event::ContextEnded | Event::NotificationClosed | Event::WorkingDirectory | Event::Prompt |
                      Event::CommandFinished | Event::Notification | Event::StatusChanged |
