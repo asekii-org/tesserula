@@ -7,6 +7,7 @@ methods of `Terminal`.
 |----------|-------------------------------|-------------------------------|
 | OSC 8    | `OSC 8 ; id=ID ; URI ST`      | `link=` with a `Link`, `link(uri, id) { }` |
 | OSC 8    | `OSC 8 ; ; ST` (empty URI)    | `link = nil`                  |
+| OSC 5525 | `OSC 5525 ; i=ID : s=SERIAL ; URL ST` | `View#open_link(url)` |
 
 ```crystal
 term.link("https://example.org", "docs") { |t| t.write("the docs") }
@@ -27,5 +28,9 @@ term.link # => nil
   `Window#serve` opens it unless you pass `links: false`; see
   [The host](../host.md).
 - Parameters other than `id=` are dropped.
+- OSC 5525 asks to open a URL as if the user clicked a link to it. Checking
+  the request (serial of a recent key or click, focus) is the bridge's;
+  `View#open_link` then calls the `on_link` handlers and returns `false` when
+  there are none.
 
 Back to [Protocols](../protocols.md).
