@@ -126,6 +126,31 @@ module Tesserula
       end
 
       # :nodoc:
+      # The color *index* of `Palette` as it shows.
+      def fetch(index : UInt32) : Palette::RGB
+        rgb(index)
+      end
+
+      # :nodoc:
+      # Sets the color *index* of `Palette`, nil takes the theme's back.
+      def store(index : UInt32, rgb : Palette::RGB?) : Nil
+        put(index, rgb.try { |color| Color.rgb(color) })
+      end
+
+      # :nodoc:
+      # The colors set, for `#restore`.
+      def snapshot : Hash(UInt32, Palette::RGB)
+        @set.dup
+      end
+
+      # :nodoc:
+      def restore(set : Hash(UInt32, Palette::RGB)) : Nil
+        return if set == @set
+        @set = set.dup
+        @on_change.call
+      end
+
+      # :nodoc:
       def clear : Nil
         @saved.clear
         reset

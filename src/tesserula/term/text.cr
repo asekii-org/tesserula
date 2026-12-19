@@ -157,6 +157,18 @@ module Tesserula
       @screen.charsets = cs
     end
 
+    # :nodoc:
+    # The character sets designated and invoked, for what speaks the escape
+    # sequences: it reports and restores them (DECCIR).
+    def charsets : CharsetState
+      @screen.charsets
+    end
+
+    # :nodoc:
+    def charsets=(charsets : CharsetState) : CharsetState
+      @screen.charsets = charsets
+    end
+
     # Runs C0 control *byte* as a terminal does.
     private def control(byte : UInt8) : Nil
       case byte

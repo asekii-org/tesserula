@@ -293,9 +293,14 @@ module Tesserula
     # `View` keeps it at its font's.
     getter cell_pixels : {Int32, Int32} = {8, 16}
 
-    # Sets the size of a cell in pixels, where no `View` does.
+    # Sets the size of a cell in pixels, where no `View` does. Emits
+    # `Event::Resized` when it changed.
     def cell_pixels=(size : {Int32, Int32}) : {Int32, Int32}
-      @cell_pixels = {Math.max(size[0], 1), Math.max(size[1], 1)}
+      size = {Math.max(size[0], 1), Math.max(size[1], 1)}
+      return size if size == @cell_pixels
+      @cell_pixels = size
+      emit Event::Resized.new(cols, @height)
+      size
     end
 
     # Returns the images placed on the screen in view and in its history.

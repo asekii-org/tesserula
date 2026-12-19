@@ -106,6 +106,7 @@ module Tesserula
         @on_event = @terminal.on_event { |event| heard(event) }
         add_actions
         listen
+        sync_theme(surface.theme)
         fit
       end
 

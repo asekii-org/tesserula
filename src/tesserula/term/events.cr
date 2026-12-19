@@ -73,7 +73,8 @@ module Tesserula
       record Title, text : String
       # The icon title changed (`Terminal#icon_title=`).
       record IconTitle, text : String
-      # The terminal took a new size of *cols* x *rows* cells.
+      # The terminal took a new size of *cols* x *rows* cells, or its cells
+      # another size in pixels (`Terminal#cell_pixels`).
       record Resized, cols : Int32, rows : Int32
       # The terminal asks to be *cols* x *rows* cells; nil keeps one
       # (`Terminal#request_size`).

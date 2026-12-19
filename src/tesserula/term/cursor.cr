@@ -24,6 +24,14 @@ module Tesserula
       @screen.cursor.pending?
     end
 
+    # :nodoc:
+    def wrap_pending=(on : Bool) : Bool
+      cursor = @screen.cursor
+      cursor.pending = on
+      @screen.cursor = cursor
+      on
+    end
+
     # Returns the cursor style (DECSCUSR).
     getter cursor_style = CursorStyle::Default
 
