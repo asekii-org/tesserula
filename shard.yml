@@ -24,6 +24,11 @@ dependencies:
     github: asekii-org/fenestra
     version: "~> 0.2.0"
 
+development_dependencies:
+  poltergeist:
+    github: asekii-org/poltergeist
+    version: "~> 0.4.0"
+
 libraries:
   freetype2: ">= 26.0"
   harfbuzz: ">= 10.0"

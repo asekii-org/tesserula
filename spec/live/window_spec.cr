@@ -1,0 +1,415 @@
+require "spec"
+require "poltergeist"
+require "../../src/tesserula"
+require "../../src/tesserula/window"
+
+# A terminal in a real Wayland window, used the way a person does: a headless
+# sway, a virtual keyboard and pointer, the compositor's clipboard and
+# screenshots. Skipped without sway.
+#
+# `TESSERULA_SHOTS=DIR` saves a screenshot at the end of each example.
+
+private alias Terminal = Tesserula::Terminal
+private alias Grid = Tesserula::Grid
+private alias Mods = Poltergeist::Mods
+
+private WIDTH  = 800
+private HEIGHT = 600
+private FONT   = Grid::Font.new("monospace", 12.0)
+private RED    = {255_u8, 0_u8, 0_u8}
+private GREEN  = {0_u8, 255_u8, 0_u8}
+private BLUE   = {0_u8, 0_u8, 255_u8}
+private WHITE  = {255_u8, 255_u8, 255_u8}
+private BLACK  = {0_u8, 0_u8, 0_u8}
+private GRAY   = {128_u8, 128_u8, 128_u8}
+
+# Another program's window, which this one runs as to take the focus away.
+if ENV["TESSERULA_OTHER_WINDOW"]?
+  Tesserula::Window.new(Grid::Surface.new, title: "other", font: FONT).run
+  exit
+end
+
+private SESSION = Poltergeist::Nested.available? ? Poltergeist::Nested.new(WIDTH, HEIGHT).tap(&.export) : nil
+Spec.after_suite { SESSION.try &.close }
+
+# Waits until the block holds; raises after five seconds.
+private def wait_for(what : String, file = __FILE__, line = __LINE__, & : -> Bool) : Nil
+  deadline = Tesserula.now_ms + 5000
+  until yield
+    fail "no #{what} within 5 s", file, line if Tesserula.now_ms > deadline
+    sleep 10.milliseconds
+  end
+end
+
+# An app with a terminal in its window, `TOP` rows below the window's edge and
+# as many above its bottom, that writes what is typed.
+private class App
+  TOP = 2
+
+  getter session : Poltergeist::Nested
+  getter surface = Grid::Surface.new(theme: Grid::Theme.new(foreground: "#ffffff", background: "#000000", cursor: "#808080"))
+  getter view : Terminal::View
+  getter window : Tesserula::Window
+  getter typed = [] of String
+  getter opened = [] of String
+  @done = Channel(Exception?).new
+
+  def self.open(& : App ->) : Nil
+    session = SESSION || pending!("needs sway")
+    app = new(session)
+    begin
+      yield app
+      ENV["TESSERULA_SHOTS"]?.try do |dir|
+        app.settle
+        session.screenshot.save(File.join(dir, "#{Time.utc.to_unix_ms}.png"))
+      end
+    ensure
+      app.close
+    end
+  end
+
+  def initialize(@session)
+    region = @surface.root.add("shell") { |w, h| {0, TOP, w, Math.max(h - 2 * TOP, 1)} }
+    @view = Terminal::View.new(region)
+    @view.on_link { |link| @opened << link.uri }
+    region.on(Grid::Event::Text) do |ev|
+      @typed << ev.text
+      term.write(ev.text)
+    end
+    region.on(Grid::Event::Paste) { |ev| term.write(ev.text) }
+    region.on(Grid::Event::Input) do |ev|
+      next if ev.key.action.release?
+      term.newline if ev.key.key == Tesserula::Key::Return
+      if ev.key.key == Tesserula::Key::Backspace
+        term.backspace
+        term.erase_chars
+      end
+    end
+    region.focus
+    @window = Tesserula::Window.new(@surface, title: "live", font: FONT, padding: 0)
+    spawn do
+      @window.run
+      @done.send nil
+    rescue ex
+      @done.send ex
+    end
+    wait_for("window") { @window.focused? && @surface.synchronize { term.cols } > 20 }
+    settle
+  end
+
+  def close : Nil
+    @window.close
+    @done.receive.try { |ex| raise ex }
+  end
+
+  def term : Terminal
+    @view.terminal
+  end
+
+  # Runs the block on the terminal as its window's thread may.
+  def update(&block : Terminal ->) : Nil
+    @surface.update { block.call(term) }
+    settle
+  end
+
+  # Reads from the terminal.
+  def ask(& : Terminal -> T) : T forall T
+    @surface.synchronize { yield term }
+  end
+
+  # Gives the window time to take input and show a frame.
+  def settle : Nil
+    sleep 80.milliseconds
+  end
+
+  def cell : {Int32, Int32}
+    @cell ||= Grid::Embed.cell_size(FONT)
+  end
+
+  @cell : {Int32, Int32}? = nil
+
+  # The middle of the terminal's cell *x*, *y* on the output.
+  def at(x : Int32, y : Int32) : {Int32, Int32}
+    cw, ch = cell
+    {x * cw + cw // 2, (y + TOP) * ch + ch // 2}
+  end
+
+  def drag(from : {Int32, Int32}, to : {Int32, Int32}) : Nil
+    @session.pointer.move_to(*at(*from))
+    @session.pointer.press
+    @session.pointer.move_to(*at(*to))
+    @session.pointer.release
+    settle
+  end
+
+  def click(x : Int32, y : Int32, count : Int32 = 1) : Nil
+    @session.pointer.move_to(*at(x, y))
+    @session.pointer.click(count: count)
+    settle
+  end
+
+  def tap(key : Poltergeist::Key, mods : Mods = Mods::None) : Nil
+    @session.keyboard.tap(key, mods)
+    settle
+  end
+
+  def type(text : String) : Nil
+    @session.keyboard.type(text)
+    settle
+  end
+
+  def selected : String?
+    ask(&.selected_text)
+  end
+
+  # The output without the pointer over the cells.
+  def shoot : Poltergeist::Screenshot
+    @session.pointer.move_to(WIDTH - 1, HEIGHT - 1)
+    @session.screenshot
+  end
+
+  # The color of the output in the terminal's cell *x*, *y* (see `#at`), moved
+  # by fractions of a cell.
+  def color(x : Int32, y : Int32, dx = 0.0, dy = 0.0, shot = shoot) : {UInt8, UInt8, UInt8}
+    cw, ch = cell
+    px, py = at(x, y)
+    r, g, b, _ = shot[px + (dx * cw).round.to_i, py + (dy * ch).round.to_i]
+    {r, g, b}
+  end
+end
+
+private CTRL_SHIFT = Mods::Control | Mods::Shift
+
+describe "a terminal in a window" do
+  it "takes typing, return, backspace and held keys" do
+    App.open do |app|
+      app.type("Hello, World! 1+1")
+      app.tap(:enter)
+      app.type("abc")
+      app.tap(:backspace)
+      app.ask { |t| {t.row_text(0), t.row_text(1), t.cursor} }.should eq({"Hello, World! 1+1", "ab", {2, 1}})
+    end
+  end
+
+  it "selects characters, words, lines and blocks with the mouse" do
+    App.open do |app|
+      app.update(&.write("one two-x three\nfour five"))
+      app.drag({4, 0}, {3, 1})
+      app.selected.should eq "two-x three\nfour"
+      app.session.primary_selection.text.should eq "two-x three\nfour"
+      app.click(5, 0)
+      app.selected.should be_nil
+      sleep 450.milliseconds
+      app.click(5, 0, 2)
+      app.selected.should eq "two-x"
+      sleep 450.milliseconds
+      app.click(5, 0, 3)
+      app.selected.should eq "one two-x three"
+      app.session.keyboard.hold(Mods::Alt) { app.drag({1, 0}, {2, 1}) }
+      app.selected.should eq "ne\nou"
+    end
+  end
+
+  it "scrolls on while a drag is held past the edge" do
+    App.open do |app|
+      app.update(&.write((1..200).join('\n')))
+      app.session.pointer.move_to(*app.at(2, 1))
+      app.session.pointer.press
+      app.session.pointer.move_to(*app.at(0, -1))
+      wait_for("scrolling") { app.ask(&.view_offset) > 10 }
+      app.session.pointer.release
+      app.settle
+      offset = app.ask(&.view_offset)
+      app.selected.not_nil!.lines.size.should be > 10
+      sleep 150.milliseconds
+      app.ask(&.view_offset).should eq offset
+    end
+  end
+
+  it "copies to and pastes from the compositor's clipboard" do
+    App.open do |app|
+      app.update(&.write("copy me"))
+      app.drag({0, 0}, {3, 0})
+      app.tap(:c, CTRL_SHIFT)
+      app.session.clipboard.text.should eq "copy"
+      app.session.clipboard.text = " pasted ünï"
+      app.settle
+      app.tap(:v, CTRL_SHIFT)
+      wait_for("paste") { app.ask(&.row_text(0)) == "copy me pasted ünï" }
+      app.session.primary_selection.text = "!"
+      app.settle
+      app.session.pointer.move_to(*app.at(0, 3))
+      app.session.pointer.click(:middle)
+      wait_for("primary paste") { app.ask(&.row_text(0)) == "copy me pasted ünï!" }
+      app.typed.should be_empty
+    end
+  end
+
+  it "searches from the prompt and keeps the keys to itself" do
+    App.open do |app|
+      app.update { |t| t.write("needle 1\n" + "hay\n" * 60 + "needle 2\n" + "hay\n" * 60) }
+      app.tap(:f, CTRL_SHIFT)
+      app.type("needle")
+      first = app.ask(&.view_offset)
+      first.should be > 0
+      app.color(0, app.ask(&.rows) - 1, dx: -0.4).should eq({255_u8, 255_u8, 0_u8})
+      app.tap(:enter)
+      second = app.ask(&.view_offset)
+      second.should be > first
+      app.tap(:enter, Mods::Shift)
+      app.ask(&.view_offset).should eq first
+      app.type("zz")
+      app.ask(&.search_pattern).should_not be_nil
+      app.tap(:escape)
+      app.ask(&.search_pattern).should be_nil
+      app.typed.should be_empty
+      app.type("x")
+      app.typed.should eq ["x"]
+    end
+  end
+
+  it "selects and copies in copy mode" do
+    App.open do |app|
+      app.update(&.write("alpha beta\ngamma delta"))
+      app.tap(:space, CTRL_SHIFT)
+      app.type("ggwve")
+      app.type("y")
+      app.session.clipboard.text.should eq "beta"
+      app.surface.synchronize { app.view.copying? }.should be_false
+      app.tap(:space, CTRL_SHIFT)
+      app.type("gg")
+      app.type("/del")
+      app.tap(:enter)
+      app.ask(&.copy_cursor).should eq({6, 1})
+      app.type("V")
+      app.tap(:enter)
+      app.session.clipboard.text.should eq "gamma delta"
+      app.tap(:space, CTRL_SHIFT)
+      app.drag({0, 0}, {4, 0})
+      app.type("y")
+      app.session.clipboard.text.should eq "alpha"
+      app.typed.should be_empty
+    end
+  end
+
+  it "scrolls the history with a wheel and a touchpad" do
+    App.open do |app|
+      app.update(&.write((1..300).join('\n')))
+      app.session.pointer.move_to(*app.at(5, 5))
+      app.session.pointer.wheel(-2)
+      app.settle
+      wheel = app.ask(&.view_offset)
+      wheel.should be > 0
+      app.session.pointer.scroll(dy: -app.cell[1] * 4)
+      app.session.pointer.scroll_end
+      app.settle
+      app.ask(&.view_offset).should be > wheel
+      app.session.pointer.wheel(100)
+      app.settle
+      app.ask(&.view_offset).should eq 0
+    end
+  end
+
+  it "opens a clicked link, not one a drag ends on" do
+    App.open do |app|
+      app.update { |t| t.link("https://example.org/a", &.write("a link")) }
+      app.drag({0, 0}, {4, 0})
+      app.opened.should be_empty
+      app.click(2, 0)
+      app.opened.should eq ["https://example.org/a"]
+    end
+  end
+
+  it "rewraps when the window resizes" do
+    App.open do |app|
+      app.update(&.write("x" * 70))
+      app.session.command("floating enable")
+      app.session.command("resize set 400 300")
+      wait_for("resize") { app.ask(&.cols) == 400 // app.cell[0] }
+      cols = 400 // app.cell[0]
+      app.ask { |t| {t.row_text(0).size, t.row_text(1).size} }.should eq({cols, 70 - cols})
+      app.session.command("floating disable")
+      wait_for("resize back") { app.ask(&.row_text(0)).size == 70 }
+    end
+  end
+
+  it "stays sharp and in place on scaled outputs" do
+    App.open do |app|
+      app.update { |t| t.write("ab", Terminal::Pen.new(bg: "#ff0000")) }
+      {1.5, 2.0}.each do |scale|
+        app.session.scale = scale
+        app.settle
+        app.settle
+        cw, ch = Grid::Embed.cell_size(FONT, scale)
+        shot = app.shoot
+        y = App::TOP * ch
+        {shot[2 * cw - 1, y + 1], shot[2 * cw + 1, y + 1], shot[cw, y - 2]}.map { |c| {c[0], c[1], c[2]} }.should eq({RED, GRAY, BLACK})
+      end
+    ensure
+      app.session.scale = 1.0
+    end
+  end
+
+  it "hollows the cursor when another window takes the focus" do
+    App.open do |app|
+      app.color(0, 0).should eq GRAY
+      other = Process.new(Process.executable_path.not_nil!, env: {"TESSERULA_OTHER_WINDOW" => "1"})
+      begin
+        wait_for("focus change") { !app.window.focused? }
+        app.settle
+        app.color(0, 0).should eq BLACK
+      ensure
+        other.terminate
+        other.wait
+      end
+      wait_for("focus") { app.window.focused? }
+      app.settle
+      app.color(0, 0).should eq GRAY
+    end
+  end
+
+  it "draws images, animations, glyphs and the status line" do
+    App.open do |app|
+      solid = ->(rgb : {Int32, Int32, Int32}) do
+        pixels = Bytes.new(16 * 16 * 4, 255_u8)
+        256.times { |i| rgb.each_with_index { |v, k| pixels[i * 4 + k] = v.to_u8 } }
+        pixels
+      end
+      app.update do |t|
+        t.cursor_visible = false
+        picture = Terminal::Image.new(16, 16, solid.call({255, 0, 0}), gap: 150)
+        picture.add_frame(solid.call({0, 255, 0}), 150)
+        picture.play
+        t.place_image(picture, cols: 4, rows: 2, at: {0, 0})
+        t.place_image(Terminal::Image.new(16, 16, solid.call({0, 0, 255})), cols: 4, rows: 2, at: {6, 0})
+        t.register_glyph('\u{100000}', Terminal::Glyph.new(view_box: {0.0, 0.0, 1.0, 1.0}, fit: :stretch, &.fill("M0 0H1V1H0Z", "#00ff00")))
+        t.move_to(12, 0)
+        t.write('\u{100000}')
+        t.write_status(&.write("    ", Terminal::Pen.new(bg: "#ff0000")))
+      end
+      shot = app.shoot
+      app.color(7, 1, shot: shot).should eq BLUE
+      app.color(12, 0, shot: shot).should eq GREEN
+      app.color(1, app.ask(&.rows), shot: shot).should eq RED
+      seen = Set({UInt8, UInt8, UInt8}).new
+      wait_for("both frames") { seen << app.color(1, 0); seen.size == 2 }
+      seen.should eq Set{RED, GREEN}
+    end
+  end
+
+  it "blinks text and shows text being composed" do
+    App.open do |app|
+      app.update do |t|
+        t.cursor_visible = false
+        t.write("██", Terminal::Pen.new(blink: true))
+      end
+      seen = Set({UInt8, UInt8, UInt8}).new
+      wait_for("both phases") { seen << app.color(0, 0); seen.size == 2 }
+      seen.should eq Set{WHITE, BLACK}
+      app.update(&.cursor_visible=(true))
+      next unless app.session.input_method.active?
+      app.session.input_method.commit("é")
+      wait_for("composed text") { app.typed == ["é"] }
+    end
+  end
+end

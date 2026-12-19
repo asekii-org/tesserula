@@ -12,6 +12,9 @@ class Tesserula::Terminal::View
   # Presses at one cell within this many milliseconds count as one click
   # more: two select words, three lines.
   private PRESS_TIME = 400.0
+  # How often a drag held past the top or bottom edge scrolls on, in
+  # milliseconds.
+  private EDGE_MS = 40
 
   # Returns whether dragging with the left button selects text: words after a
   # double click, lines after a triple click, a block with alt held.
@@ -27,6 +30,10 @@ class Tesserula::Terminal::View
   # moved since.
   @selecting = false
   @dragged = false
+  # Scrolls while a drag is held past an edge, with the rows it is past it
+  # (negative above the top) and its column.
+  @edge_timer : Grid::Timer? = nil
+  @edge = {0, 0}
 
   # Calls *block* with the text the user selected, by the mouse or in copy
   # mode; it is the primary selection already.
@@ -97,15 +104,40 @@ class Tesserula::Terminal::View
       @terminal.select_from_copy_cursor(ev.mods.alt? ? SelectionKind::Block : SelectionKind::Chars) unless @terminal.selection?
       @terminal.place_copy_cursor(x, ev.y)
     else
-      @terminal.scroll_view(1) if ev.y < 0
-      @terminal.scroll_view(-1) if ev.y >= @terminal.rows
       @terminal.extend_selection(x, ev.y)
     end
+    past = ev.y < 0 ? ev.y : Math.max(ev.y - @terminal.rows + 1, 0)
+    @edge = {past, x}
+    if past == 0
+      stop_edge_scroll
+    else
+      @edge_timer ||= @region.surface.every(EDGE_MS) { scroll_edge }
+    end
+  end
+
+  # Scrolls on past the edge, faster the farther the pointer is, and takes the
+  # selection along.
+  private def scroll_edge : Nil
+    return stop_edge_scroll unless @selecting
+    past, x = @edge
+    y = past < 0 ? 0 : @terminal.rows - 1
+    if copying?
+      @terminal.place_copy_cursor(x, y + past)
+    else
+      @terminal.scroll_view(-past)
+      @terminal.extend_selection(x, y)
+    end
+  end
+
+  private def stop_edge_scroll : Nil
+    @edge_timer.try &.cancel
+    @edge_timer = nil
   end
 
   private def release(ev : Grid::Event::Release) : Nil
     return unless ev.button == 1 && @selecting
     @selecting = false
+    stop_edge_scroll
     if !copying? && !@dragged && @pressed.try(&.[3]) == 1
       @terminal.clear_selection
     elsif text = @terminal.selected_text

@@ -146,7 +146,7 @@ module Tesserula
         @on_theme.try { |block| surface.off_theme(block) }
         @on_event.try { |block| @terminal.off(block) }
         @terminal.notify = nil
-        {@blink_timer, @cursor_timer, @animation_timer, @flash_timer}.each &.try(&.cancel)
+        {@blink_timer, @cursor_timer, @animation_timer, @flash_timer, @edge_timer}.each &.try(&.cancel)
         @region.cursor = nil
         @region.glyphs = nil
       end
