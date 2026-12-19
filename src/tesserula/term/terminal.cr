@@ -134,6 +134,11 @@ module Tesserula
       shown_screen.list.history
     end
 
+    # Returns the most rows of history the main screen keeps.
+    def history_limit : Int32
+      main.list.history_limit
+    end
+
     # Returns the rows of history and screen.
     def line_count : Int32
       history_size + rows
