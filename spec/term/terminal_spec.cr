@@ -659,6 +659,21 @@ describe Terminal do
       term.row_text(0).should eq "aaa aa"
       expect_raises(ArgumentError) { term.smooth_region(1, 1, scrollback: true) }
     end
+
+    it "finds and replaces regions by id" do
+      term = filled(6, 5)
+      first = term.smooth_region(0, 1, height: 3, id: 7)
+      term.smooth_region?(7).should be first
+      term.smooth_region?(0).should be_nil
+      first.scroll_by(16)
+      {first.kept_before, first.kept_after}.should eq({1, 0})
+      second = term.smooth_region(0, 1, height: 2, id: 7)
+      first.active?.should be_false
+      term.smooth_region?(7).should be second
+      second.id.should eq 7
+      term.reset
+      term.smooth_region?(7).should be_nil
+    end
   end
 
   describe "colors and cursors" do

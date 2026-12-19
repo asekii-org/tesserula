@@ -18,9 +18,11 @@ module Tesserula
       getter capacity : Int32
       # Returns whether rows leaving its top go to the history.
       getter? scrollback : Bool
-      # :nodoc:
-      # The pixels its cells are drawn moved by.
-      property offset = 0
+      # Returns the id it was made with, 0 for none.
+      getter id : Int32
+      # Returns the pixels its cells are drawn moved by, past whole cells:
+      # positive up or left.
+      getter offset = 0
       # :nodoc:
       property total = 0_i64
       # :nodoc:
@@ -34,7 +36,23 @@ module Tesserula
       getter after = [] of Page
 
       # :nodoc:
-      def initialize(@terminal : Terminal, @x, @y, @width, @height, @vertical, @capacity, @scrollback)
+      def initialize(@terminal : Terminal, @x, @y, @width, @height, @vertical, @capacity, @scrollback, @id)
+      end
+
+      # :nodoc:
+      def offset=(offset : Int32) : Int32
+        @offset = offset
+      end
+
+      # Returns how many lines it keeps past its near edge (top or left),
+      # those in the history for one with `#scrollback?`.
+      def kept_before : Int32
+        @scrollback ? Math.min(@pushed, @terminal.history_size) : @before.size
+      end
+
+      # Returns how many lines it keeps past its far edge (bottom or right).
+      def kept_after : Int32
+        @after.size
       end
 
       # Returns the pixels it is scrolled by in all.
@@ -112,7 +130,8 @@ module Tesserula
     #
     # The region keeps *capacity* lines past each edge. With *scrollback* rows
     # leaving its top go to the history; it must then be vertical, start at the
-    # top left of the main screen and be as wide.
+    # top left of the main screen and be as wide. An *id* above 0 names it for
+    # `#smooth_region?`, and first removes the region that had it.
     #
     # ```
     # region = term.smooth_region(0, 2, height: 10)
@@ -126,8 +145,10 @@ module Tesserula
     # another region, *scrollback* is not possible or there are
     # `MAX_SMOOTH_REGIONS` already.
     def smooth_region(x : Int32 = 0, y : Int32 = 0, *, width : Int32? = nil, height : Int32? = nil,
-                      vertical : Bool = true, capacity : Int32 = 1, scrollback : Bool = false) : SmoothRegion
+                      vertical : Bool = true, capacity : Int32 = 1, scrollback : Bool = false,
+                      id : Int32 = 0) : SmoothRegion
       sync_smooth
+      smooth_region?(id).try(&.remove)
       screen = main
       width ||= screen.cols - x
       height ||= screen.rows - y
@@ -142,7 +163,7 @@ module Tesserula
         raise ArgumentError.new("the region overlaps another")
       end
       region = SmoothRegion.new(self, x, y, width, height, vertical, capacity.clamp(1, vertical ? height : width),
-        scrollback)
+        scrollback, id)
       @smooth << region
       @smooth_screen = screen
       @smooth_cell = @cell_pixels
@@ -151,9 +172,18 @@ module Tesserula
       region
     end
 
+    # Returns the regions that scroll.
     def smooth_regions : Array(SmoothRegion)
       sync_smooth
       @smooth.dup
+    end
+
+    # Returns the region made with *id*, nil when there is none or it no
+    # longer scrolls.
+    def smooth_region?(id : Int32) : SmoothRegion?
+      return if id <= 0
+      sync_smooth
+      @smooth.find { |region| region.id == id }
     end
 
     # :nodoc:
