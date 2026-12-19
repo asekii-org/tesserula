@@ -601,6 +601,15 @@ describe Terminal do
   end
 
   describe "glyphs" do
+    it "parses glyphs of the glyph protocol" do
+      term = Terminal.new(4, 1)
+      glyph = Terminal::Glyph.parse("fill=nonzero,fg:M0 0L10 0 10 10z", "0,0,10,10")
+      term.register_glyph('\u{100000}', glyph)
+      term.glyph?('\u{100000}').should be_true
+      error = expect_raises(Tesserula::Glyphs::Error) { Terminal::Glyph.parse("bogus", "0,0,10,10") }
+      error.reason.code.should eq "malformed_payload"
+    end
+
     it "builds glyphs from SVG paths" do
       glyph = Terminal::Glyph.new(view_box: {0.0, 0.0, 10.0, 10.0}, width: 2, fit: :cover, halign: :start) do |g|
         g.fill("M0 0H10V10H0Z", "#ff0000", opacity: 0.5)

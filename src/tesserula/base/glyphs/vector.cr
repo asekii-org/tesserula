@@ -1,6 +1,6 @@
 module Tesserula::Glyphs
-  # :nodoc:
-  # A registration the glyph protocol rejects, and the reply's reason.
+  # Raised by `Terminal::Glyph.parse` for a payload the glyph protocol
+  # rejects; `#reason` is the reply's.
   class Error < Exception
     getter reason : Reason
 

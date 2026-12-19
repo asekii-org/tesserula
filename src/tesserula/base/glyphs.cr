@@ -93,8 +93,7 @@ module Tesserula::Glyphs
     UnsupportedFormat
     NoSpace
 
-    # :nodoc:
-    # Returns the reason's name on the wire.
+    # Returns the reason's name in the glyph protocol's replies.
     def code : String
       to_s.underscore
     end

@@ -28,7 +28,7 @@ from 1, row first.
 | OSC 66                                                                    | `write_sized`                                                                                                                    |
 | kitty graphics, sixel, OSC 1337 `File`                                    | `Image`, `place_image` (also `relative_to:` another), `inline_image`, `write_image`                                              |
 | kitty image ids, numbers, placement ids, virtual placements               | `image_store`: `store`, `place`, `place_virtual`, `placement?`, `virtual?`, `remove`, `release`                                  |
-| glyph protocol (APC 25a1)                                                 | `Glyph`, `register_glyph`                                                                                                        |
+| glyph protocol (APC 25a1)                                                 | `Glyph`, `Glyph.parse`, `register_glyph`                                                                                         |
 | OSC 2254                                                                  | `smooth_region` (also `id:`), `smooth_region?`, `SmoothRegion#kept_before`, `#kept_after`                                        |
 | kitty multiple cursors                                                    | `add_cursor`, `remove_cursor`, `clear_cursors`                                                                                   |
 | OSC 4, 5, 10-14, 17, 19, 21, 104…                                         | `colors`                                                                                                                         |

@@ -92,6 +92,20 @@ module Tesserula
 
       @layers = [] of String
 
+      # Returns the glyph a `vg` *payload* of the glyph protocol describes,
+      # placed by the request's *view_box* (`vb`), *fit* and *align* values in
+      # *width* cells.
+      #
+      # Raises `Glyphs::Error` with the reason the protocol replies.
+      def self.parse(payload : Bytes | String, view_box : String?, fit : String? = nil, align : String? = nil,
+                     width : Int32 = 1) : Glyph
+        new(Glyphs::Vector.parse(payload.to_slice, view_box, fit, align, width))
+      end
+
+      # :nodoc:
+      def initialize(@vector : Glyphs::Vector)
+      end
+
       # Returns a glyph of the layers the block adds, bottom first, in
       # coordinates of *view_box* (x, y, width, height; y down). It takes
       # *width* cells (1 or 2), sized by *fit* and placed by *halign* and

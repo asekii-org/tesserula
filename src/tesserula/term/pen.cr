@@ -13,7 +13,7 @@ module Tesserula
       # Returns the pen of a reset terminal: default colors, no attributes.
       DEFAULT = new
 
-      # :nodoc:
+      # Returns the colors and attributes as cells keep them.
       getter style : Style
 
       # Returns a pen with these colors and attributes; *underline_color*
@@ -40,7 +40,7 @@ module Tesserula
           underline_color.try { |c| Pen.color(c).value } || Palette::UNSET, attr, overline)
       end
 
-      # :nodoc:
+      # Returns a pen of *style*.
       def self.new(style : Style) : Pen
         pen = DEFAULT
         pen.style = style
