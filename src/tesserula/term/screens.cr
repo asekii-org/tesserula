@@ -255,6 +255,7 @@ module Tesserula
       clear_search
       leave_view
       forget_output_end
+      @image_store.try(&.clear)
       graphics.clear
       @modes.reset
       @saved_modes.clear

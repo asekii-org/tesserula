@@ -24,7 +24,8 @@ module Tesserula
       @screen.cursor.pending?
     end
 
-    # :nodoc:
+    # Sets whether the next character goes to the next row first, as when
+    # restoring a cursor from a report.
     def wrap_pending=(on : Bool) : Bool
       cursor = @screen.cursor
       cursor.pending = on

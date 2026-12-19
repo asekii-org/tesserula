@@ -29,46 +29,6 @@ module Tesserula
     # :nodoc:
     # Designations, mapping and invocation of character sets.
     module Charsets
-      # The final (and the `%` or `"` before it, as the high byte) of each
-      # 94-character set's designation.
-      DESIGNATE_94 = {
-        'B'.ord                  => Charset::ASCII,
-        '0'.ord                  => Charset::DECSpecial,
-        '<'.ord                  => Charset::DECSupplemental,
-        ('%'.ord << 8) | '5'.ord => Charset::DECSupplemental,
-        '>'.ord                  => Charset::DECTechnical,
-        'A'.ord                  => Charset::UK,
-        '4'.ord                  => Charset::Dutch,
-        'C'.ord                  => Charset::Finnish,
-        '5'.ord                  => Charset::Finnish,
-        'R'.ord                  => Charset::French,
-        'f'.ord                  => Charset::French,
-        'Q'.ord                  => Charset::FrenchCanadian,
-        '9'.ord                  => Charset::FrenchCanadian,
-        'K'.ord                  => Charset::German,
-        'Y'.ord                  => Charset::Italian,
-        'E'.ord                  => Charset::NorwegianDanish,
-        '6'.ord                  => Charset::NorwegianDanish,
-        '`'.ord                  => Charset::NorwegianDanish,
-        ('%'.ord << 8) | '6'.ord => Charset::Portuguese,
-        'Z'.ord                  => Charset::Spanish,
-        'H'.ord                  => Charset::Swedish,
-        '7'.ord                  => Charset::Swedish,
-        '='.ord                  => Charset::Swiss,
-      }
-
-      # The final of each 96-character set's designation.
-      DESIGNATE_96 = {'A'.ord => Charset::Latin1}
-
-      # The designation reported for each set (DECCIR).
-      DESIGNATION = {
-        Charset::ASCII => "B", Charset::DECSpecial => "0", Charset::DECSupplemental => "%5",
-        Charset::DECTechnical => ">", Charset::UK => "A", Charset::Dutch => "4", Charset::Finnish => "C",
-        Charset::French => "R", Charset::FrenchCanadian => "Q", Charset::German => "K", Charset::Italian => "Y",
-        Charset::NorwegianDanish => "E", Charset::Portuguese => "%6", Charset::Spanish => "Z",
-        Charset::Swedish => "H", Charset::Swiss => "=", Charset::Latin1 => "A",
-      }
-
       # Replacements of each set for the code points 0x20-0x7F; a missing
       # entry keeps the code point.
       private REPLACE = {
@@ -149,15 +109,16 @@ module Tesserula
       end
     end
 
-    # :nodoc:
-    # The sets designated to G0-G3 and the ones invoked into GL and GR.
+    # Holds the character sets designated to the slots G0-G3 and the slots
+    # invoked into GL and GR, as `Terminal#charsets` reports them.
     struct CharsetState
       @g = StaticArray(Charset, 4).new(Charset::ASCII)
-      # The set GL holds (0-3).
+      # Returns the slot (0-3) invoked into GL.
       property gl = 0
-      # The set GR holds (0-3).
+      # Returns the slot (0-3) invoked into GR.
       property gr = 2
-      # The set a single shift (SS2, SS3) invokes for the next character, -1: none.
+      # Returns the slot a single shift (SS2, SS3) invokes for the next
+      # character, -1 when none does.
       property single = -1
 
       def initialize
@@ -165,19 +126,23 @@ module Tesserula
         @g[3] = Charset::DECSupplemental
       end
 
+      # Returns the set designated to slot *i* (0-3).
       def [](i : Int32) : Charset
         @g[i]
       end
 
+      # Designates *set* to slot *i* (0-3).
       def []=(i : Int32, set : Charset) : Charset
         @g[i] = set
       end
 
+      # :nodoc:
       # Whether printing ASCII needs no mapping.
       def plain? : Bool
         @single < 0 && @g[@gl].ascii?
       end
 
+      # :nodoc:
       # Maps *rune* through GL (or the single shift), ending the single shift.
       @[AlwaysInline]
       def map(rune : UInt32) : UInt32

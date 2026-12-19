@@ -189,7 +189,7 @@ module Tesserula
       mods
     end
 
-    # :nodoc:
+    # Returns whether *c* is a C0 or C1 control or DEL.
     def self.control?(c : Rune) : Bool
       c <= 0x1f || c == 0x7f || 0x80 <= c <= 0x9f
     end

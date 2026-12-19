@@ -37,7 +37,7 @@ module Tesserula
     # margin (DECSMBV).
     property margin_bell_volume = BellVolume::High
 
-    @titles = [] of {String, String}
+    @titles = [] of {String?, String?}
     @pointers = [] of PointerShape
     @alt_pointers = [] of PointerShape
     @statuses = {} of String => ProgramStatus
@@ -61,19 +61,20 @@ module Tesserula
       text
     end
 
-    # Saves the title and the icon title on a stack of the last 10
+    # Saves the title, the icon title or both on a stack of the last 10
     # (XTWINOPS 22).
-    def push_title : Nil
-      @titles << {@title, @icon_title}
+    def push_title(*, title : Bool = true, icon : Bool = true) : Nil
+      @titles << {title ? @title : nil, icon ? @icon_title : nil}
       @titles.shift if @titles.size > TITLE_LEVELS
     end
 
-    # Takes back the titles `#push_title` saved last (XTWINOPS 23); nothing
-    # when there are none.
-    def pop_title : Nil
+    # Takes back what `#push_title` saved last, of the title if *title* and of
+    # the icon title if *icon* (XTWINOPS 23); nothing when the stack is
+    # empty.
+    def pop_title(*, title : Bool = true, icon : Bool = true) : Nil
       return unless saved = @titles.pop?
-      self.title = saved[0]
-      self.icon_title = saved[1]
+      saved[0].try { |text| self.title = text } if title
+      saved[1].try { |text| self.icon_title = text } if icon
     end
 
     # Rings the bell (BEL). Emits `Event::Bell`.

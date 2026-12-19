@@ -90,6 +90,17 @@ describe Terminal do
       expect_raises(ArgumentError) { Terminal::Pen.new(fg: 256) }
     end
 
+    it "saves and restores parts of pens" do
+      term = Terminal.new
+      term.pen = Terminal::Pen.new(fg: 2, bg: 3, bold: true, italic: true)
+      term.push_pen(Terminal::PenParts::Bold | Terminal::PenParts::Foreground)
+      term.pen = Terminal::Pen.new(fg: 4, bg: 5, underline: :curly)
+      term.pop_pen
+      term.pen.should eq Terminal::Pen.new(fg: 2, bg: 5, bold: true, underline: :curly)
+      term.pop_pen
+      term.pen.should eq Terminal::Pen.new(fg: 2, bg: 5, bold: true, underline: :curly)
+    end
+
     it "writes hyperlinks" do
       term = Terminal.new(10, 1)
       term.link("https://example.org", "a") { |t| t.write("x") }
@@ -590,6 +601,15 @@ describe Terminal do
   end
 
   describe "glyphs" do
+    it "parses glyphs of the glyph protocol" do
+      term = Terminal.new(4, 1)
+      glyph = Terminal::Glyph.parse("fill=nonzero,fg:M0 0L10 0 10 10z", "0,0,10,10")
+      term.register_glyph('\u{100000}', glyph)
+      term.glyph?('\u{100000}').should be_true
+      error = expect_raises(Tesserula::Glyphs::Error) { Terminal::Glyph.parse("bogus", "0,0,10,10") }
+      error.reason.code.should eq "malformed_payload"
+    end
+
     it "builds glyphs from SVG paths" do
       glyph = Terminal::Glyph.new(view_box: {0.0, 0.0, 10.0, 10.0}, width: 2, fit: :cover, halign: :start) do |g|
         g.fill("M0 0H10V10H0Z", "#ff0000", opacity: 0.5)
@@ -648,6 +668,21 @@ describe Terminal do
       term.row_text(0).should eq "aaa aa"
       expect_raises(ArgumentError) { term.smooth_region(1, 1, scrollback: true) }
     end
+
+    it "finds and replaces regions by id" do
+      term = filled(6, 5)
+      first = term.smooth_region(0, 1, height: 3, id: 7)
+      term.smooth_region?(7).should be first
+      term.smooth_region?(0).should be_nil
+      first.scroll_by(16)
+      {first.kept_before, first.kept_after}.should eq({1, 0})
+      second = term.smooth_region(0, 1, height: 2, id: 7)
+      first.active?.should be_false
+      term.smooth_region?(7).should be second
+      second.id.should eq 7
+      term.reset
+      term.smooth_region?(7).should be_nil
+    end
   end
 
   describe "colors and cursors" do
@@ -670,6 +705,53 @@ describe Terminal do
       expect_raises(IndexError) { term.colors[256] }
     end
 
+    it "saves colors in numbered slots" do
+      term = Terminal.new
+      colors = term.colors
+      colors[1] = "#010101"
+      colors.push
+      colors[1] = "#020202"
+      colors.push(5)
+      colors[1] = "#030303"
+      {colors.saved_top, colors.saved_count}.should eq({5, 2})
+      colors.pop(1)
+      colors[1].should eq({1_u8, 1_u8, 1_u8})
+      {colors.saved_top, colors.saved_count}.should eq({5, 1})
+      colors.pop
+      colors[1].should eq({2_u8, 2_u8, 2_u8})
+      {colors.saved_top, colors.saved_count}.should eq({4, 0})
+      colors.push(11)
+      colors.saved_count.should eq 0
+      colors.push
+      term.reset
+      {colors.saved_top, colors.saved_count}.should eq({0, 0})
+    end
+
+    it "reads and sets extra colors by index" do
+      term = Terminal.new
+      term.colors[Tesserula::Palette::FOREGROUND] = {1_u8, 2_u8, 3_u8}
+      term.colors.foreground.should eq({1_u8, 2_u8, 3_u8})
+      term.colors[Tesserula::Palette::SPECIAL_BOLD] = "#040506"
+      term.colors.bold.should eq({4_u8, 5_u8, 6_u8})
+      term.colors[Tesserula::Palette::SPECIAL_BOLD] = nil
+      term.colors.bold.should be_nil
+      term.colors[Tesserula::Palette::POINTER_BACKGROUND].should be_a(Tesserula::Palette::RGB)
+      expect_raises(IndexError) { term.colors[Tesserula::Palette::POINTER_BACKGROUND + 1] }
+    end
+
+    it "reports and restores character sets" do
+      term = Terminal.new
+      term.designate(1, :dec_special)
+      term.invoke(1)
+      saved = term.charsets
+      {saved[1], saved.gl, saved.gr}.should eq({Terminal::Charset::DECSpecial, 1, 2})
+      term.reset
+      term.charsets.gl.should eq 0
+      term.charsets = saved
+      term.write("q")
+      term.row_text(0).should eq "─"
+    end
+
     it "keeps extra cursors" do
       term = Terminal.new(5, 5)
       term.add_cursor(1, 2, :steady_bar)
@@ -685,6 +767,24 @@ describe Terminal do
   end
 
   describe "the host" do
+    it "saves the title and the icon title apart" do
+      term = Terminal.new
+      term.title = "t1"
+      term.icon_title = "i1"
+      term.push_title(icon: false)
+      term.push_title(title: false)
+      term.title = "t2"
+      term.icon_title = "i2"
+      term.pop_title
+      {term.title, term.icon_title}.should eq({"t2", "i1"})
+      term.pop_title(title: false)
+      {term.title, term.icon_title}.should eq({"t2", "i1"})
+      term.push_title
+      term.title = "t3"
+      term.pop_title(icon: false)
+      {term.title, term.icon_title}.should eq({"t2", "i1"})
+    end
+
     it "hears what the terminal asks for" do
       term = Terminal.new
       events = [] of Terminal::AnyEvent

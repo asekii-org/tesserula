@@ -15,12 +15,19 @@ module Tesserula
     # or palette indices standing for what they show now; nil takes the theme's
     # back.
     class Colors
-      # Returns the most sets `#push` keeps.
+      # Returns the number of slots `#push` saves in.
       MAX_SAVED = 10
+
+      # The index after the last extra color of `Palette`.
+      private EXTRA_END = Palette::CURSOR + Palette::EXTRA_COLORS.size
 
       @set = {} of UInt32 => Palette::RGB
       @defaults = {} of UInt32 => Palette::RGB
-      @saved = [] of Hash(UInt32, Palette::RGB)
+      @saved = Array(Hash(UInt32, Palette::RGB)?).new(MAX_SAVED, nil)
+
+      # Returns the slot `#push` saved in last and `#pop` did not empty, 0
+      # when there is none.
+      getter saved_top = 0
 
       # :nodoc:
       def initialize(&@on_change : ->)
@@ -31,9 +38,21 @@ module Tesserula
         rgb(palette(index))
       end
 
+      # Returns color *index* of `Palette` as it shows: 0-255 the palette,
+      # `Palette::CURSOR` to `Palette::POINTER_BACKGROUND` the extra colors.
+      def [](index : UInt32) : Palette::RGB
+        rgb(extra(index))
+      end
+
       # Sets palette color *index* (0-255).
-      def []=(index : Int32, color : Color | String | Int32 | Nil)
+      def []=(index : Int32, color : Color | Palette::RGB | String | Int32 | Nil)
         put(palette(index), color)
+      end
+
+      # Sets color *index* of `Palette`, an extra color too; nil takes the
+      # theme's back.
+      def []=(index : UInt32, color : Color | Palette::RGB | String | Int32 | Nil)
+        put(extra(index), color)
       end
 
       {% for name, index in {
@@ -100,18 +119,29 @@ module Tesserula
         @on_change.call
       end
 
-      # Saves the colors on a stack of at most `MAX_SAVED`; further pushes are
-      # dropped.
-      def push : Nil
-        @saved << @set.dup if @saved.size < MAX_SAVED
+      # Saves the colors in slot *slot* (1-`MAX_SAVED`), by default the one
+      # above `#saved_top`; nothing outside that range (XTPUSHCOLORS).
+      def push(slot : Int32 = @saved_top + 1) : Nil
+        return unless 1 <= slot <= MAX_SAVED
+        @saved[slot - 1] = @set.dup
+        @saved_top = slot
       end
 
-      # Takes back the colors `#push` saved last; nothing when there are none.
-      def pop : Nil
-        return unless set = @saved.pop?
+      # Takes back the colors of slot *slot*, by default `#saved_top`, and
+      # empties it; nothing when it is empty (XTPOPCOLORS).
+      def pop(slot : Int32 = @saved_top) : Nil
+        return unless 1 <= slot <= MAX_SAVED
+        return unless set = @saved[slot - 1]
+        @saved[slot - 1] = nil
+        @saved_top = slot - 1 if slot == @saved_top
         return if set == @set
         @set = set
         @on_change.call
+      end
+
+      # Returns how many slots hold colors `#push` saved.
+      def saved_count : Int32
+        @saved.count(&.itself)
       end
 
       # :nodoc:
@@ -126,39 +156,20 @@ module Tesserula
       end
 
       # :nodoc:
-      # The color *index* of `Palette` as it shows.
-      def fetch(index : UInt32) : Palette::RGB
-        rgb(index)
-      end
-
-      # :nodoc:
-      # Sets the color *index* of `Palette`, nil takes the theme's back.
-      def store(index : UInt32, rgb : Palette::RGB?) : Nil
-        put(index, rgb.try { |color| Color.rgb(color) })
-      end
-
-      # :nodoc:
-      # The colors set, for `#restore`.
-      def snapshot : Hash(UInt32, Palette::RGB)
-        @set.dup
-      end
-
-      # :nodoc:
-      def restore(set : Hash(UInt32, Palette::RGB)) : Nil
-        return if set == @set
-        @set = set.dup
-        @on_change.call
-      end
-
-      # :nodoc:
       def clear : Nil
-        @saved.clear
+        @saved.fill(nil)
+        @saved_top = 0
         reset
       end
 
       private def palette(index : Int32) : UInt32
         raise IndexError.new("palette index #{index} not in 0-255") unless 0 <= index <= 255
         index.to_u32
+      end
+
+      private def extra(index : UInt32) : UInt32
+        raise IndexError.new("color index #{index} not in 0-#{EXTRA_END - 1}") unless index < EXTRA_END
+        index
       end
 
       private def rgb(index : UInt32) : Palette::RGB
@@ -170,7 +181,7 @@ module Tesserula
         end
       end
 
-      private def put(index : UInt32, color : Color | String | Int32 | Nil) : Nil
+      private def put(index : UInt32, color : Color | Palette::RGB | String | Int32 | Nil) : Nil
         if color.nil?
           return unless @set.delete(index)
         else
@@ -181,7 +192,8 @@ module Tesserula
         @on_change.call
       end
 
-      private def resolve(color : Color | String | Int32) : Palette::RGB
+      private def resolve(color : Color | Palette::RGB | String | Int32) : Palette::RGB
+        return color if color.is_a?(Palette::RGB)
         return self[color] if color.is_a?(Int32)
         color = Color.parse(color) if color.is_a?(String)
         return Palette.unpack(color.value & 0xffffff) if color.true?

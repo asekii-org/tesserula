@@ -43,6 +43,12 @@ module Tesserula
       # Returns how often the animation plays, 0 for no end.
       getter loops = 0
 
+      # Sets how often the animation plays, 0 for no end, without starting
+      # it.
+      def loops=(loops : Int32) : Int32
+        @loops = Math.max(loops, 0)
+      end
+
       @frames : Array(Frame)
       @loop = 0
       # When the frame shown came up (`Tesserula.now_ms`).

@@ -157,14 +157,13 @@ module Tesserula
       @screen.charsets = cs
     end
 
-    # :nodoc:
-    # The character sets designated and invoked, for what speaks the escape
-    # sequences: it reports and restores them (DECCIR).
+    # Returns the character sets designated and invoked (DECCIR).
     def charsets : CharsetState
       @screen.charsets
     end
 
-    # :nodoc:
+    # Designates and invokes the character sets of *charsets* at once
+    # (DECRSPS).
     def charsets=(charsets : CharsetState) : CharsetState
       @screen.charsets = charsets
     end
