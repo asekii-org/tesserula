@@ -1,8 +1,8 @@
 module Tesserula
   class Terminal
     # Holds the colors a terminal changed from its theme's: the palette, the
-    # default colors, the cursor's, its text's, the selection's and those that
-    # stand for attributes. Text
+    # default colors, the cursor's, its text's, the selection's, the mouse pointer's and
+    # those that stand for attributes. Text
     # already written in a changed color changes with it.
     #
     # ```
@@ -63,6 +63,19 @@ module Tesserula
         # Sets the color {{ name.id }} text in the default foreground shows in.
         def {{ name.id }}=(color : Color | String | Int32 | Nil)
           put(Palette::SPECIAL_{{ name.upcase.id }}, color)
+        end
+      {% end %}
+
+      {% for name in %w[foreground background] %}
+        # Returns the {{ name.id }} of the mouse pointer, nil for its theme's.
+        def pointer_{{ name.id }} : Palette::RGB?
+          @set[Palette::POINTER_{{ name.upcase.id }}]?
+        end
+
+        # Sets the {{ name.id }} of the mouse pointer: the foreground is its
+        # body, the background its outline.
+        def pointer_{{ name.id }}=(color : Color | String | Int32 | Nil)
+          put(Palette::POINTER_{{ name.upcase.id }}, color)
         end
       {% end %}
 

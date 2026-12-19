@@ -80,8 +80,16 @@ module Tesserula
       record SizeRequest, cols : Int32?, rows : Int32?
       # Colors changed (`Terminal#colors`).
       record ColorsChanged
-      # *text* goes to the clipboard *target* (`Terminal#copy`).
-      record Clipboard, target : ClipboardTarget, text : String
+      # *text* goes to the clipboard *target* (`Terminal#copy`); *data* is all
+      # of it by MIME type when it is more than text, and *text* then what of it
+      # is, or empty.
+      record Clipboard, target : ClipboardTarget, text : String, data : Hash(String, Bytes)? = nil
+      # The terminal wants what the clipboard *target* holds as *mime*
+      # (`Terminal#read_clipboard`); *reply* takes the data, nil for none.
+      record ClipboardRead, target : ClipboardTarget, mime : String, reply : Proc(Bytes?, Nil)
+      # The terminal wants the MIME types the clipboard *target* holds
+      # (`Terminal#clipboard_types`), which *reply* takes.
+      record ClipboardTypes, target : ClipboardTarget, reply : Proc(Array(String), Nil)
       # The working directory changed to *uri*, a `file://` URI, with its
       # *host* and *path* when it is one (`Terminal#working_directory=`).
       record WorkingDirectory, uri : String, host : String? = nil, path : String? = nil
@@ -89,8 +97,17 @@ module Tesserula
       record Prompt
       # A command ended with *exit_code* (`Terminal#mark_command_finished`).
       record CommandFinished, exit_code : Int32?, command_line : String? = nil
-      # A desktop notification (`Terminal#notify`).
-      record Notification, title : String, body : String
+      # A context started (`Terminal#start_context`).
+      record ContextStarted, context : Context
+      # A context ended (`Terminal#end_context`), with the *exit_code* of what
+      # ran in it when known.
+      record ContextEnded, context : Context, exit_code : Int32? = nil
+      # A desktop notification to show (`Terminal#notify`).
+      record Notification, notification : ::Tesserula::Terminal::Notification do
+        delegate title, body, to: notification
+      end
+      # A notification to take back (`Notification#close`).
+      record NotificationClosed, notification : ::Tesserula::Terminal::Notification
       # Program status record *id* changed; *status* is nil when it was
       # removed (`Terminal#report_status`).
       record StatusChanged, id : String, status : ProgramStatus?
@@ -115,7 +132,8 @@ module Tesserula
 
     # :nodoc:
     alias AnyEvent = Event::Bell | Event::Title | Event::IconTitle | Event::Resized | Event::SizeRequest |
-                     Event::ColorsChanged | Event::Clipboard | Event::WorkingDirectory | Event::Prompt |
+                     Event::ColorsChanged | Event::Clipboard | Event::ClipboardRead | Event::ClipboardTypes |
+                     Event::ContextStarted | Event::ContextEnded | Event::NotificationClosed | Event::WorkingDirectory | Event::Prompt |
                      Event::CommandFinished | Event::Notification | Event::StatusChanged |
                      Event::PointerChanged | Event::UserVar | Event::Badge | Event::WindowOp |
                      Event::WindowMove | Event::AttentionRequest | Event::LedsChanged

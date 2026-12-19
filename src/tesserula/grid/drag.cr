@@ -1,4 +1,9 @@
 module Tesserula::Grid
+  # :nodoc:
+  # The host's side of the clipboard (`Embed#on_clipboard`).
+  record ClipboardHost, write : Proc(Hash(String, Bytes), Bool, Nil), read : Proc(String, Bool, Proc(Bytes?, Nil), Nil),
+    types : Proc(Bool, Proc(Array(String), Nil), Nil)
+
   # Returns what a drag and drop does with the data: copy it, move it or
   # ask the user.
   @[Flags]

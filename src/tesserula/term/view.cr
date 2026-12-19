@@ -98,6 +98,7 @@ module Tesserula
         @region.idle_cursor = true
         @region.glyphs = @terminal.glyphs
         @region.pointer = @terminal.pointer_shape || PointerShape::Text
+        show_pointer_colors
         surface = @region.surface
         @terminal.notify = -> { surface.invalidate }
         @before_frame = surface.before_frame { draw }
@@ -148,6 +149,7 @@ module Tesserula
         {@blink_timer, @cursor_timer, @animation_timer, @flash_timer, @edge_timer, @glide}.each &.try(&.cancel)
         @region.cursor = nil
         @region.glyphs = nil
+        @region.pointer_colors = nil
       end
 
       def closed? : Bool
@@ -227,11 +229,35 @@ module Tesserula
         case event
         when Event::Clipboard
           surface = @region.surface
-          event.target.clipboard? ? surface.copy(event.text) : surface.select(event.text)
+          if data = event.data
+            surface.copy(data, primary: !event.target.clipboard?)
+          else
+            event.target.clipboard? ? surface.copy(event.text) : surface.select(event.text)
+          end
+        when Event::ClipboardRead
+          reply = event.reply
+          known = @region.surface.read_clipboard(event.mime, primary: !event.target.clipboard?) { |data| reply.call(data) }
+          reply.call(nil) unless known
+        when Event::ClipboardTypes
+          types = event.reply
+          known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
+          types.call([] of String) unless known
         when Event::PointerChanged then @region.pointer = event.shape || PointerShape::Text
         when Event::Bell           then flash if visual_bell?
-        when Event::ColorsChanged  then redraw
+        when Event::ColorsChanged
+          show_pointer_colors
+          redraw
         end
+      end
+
+      # Gives the region the pointer colors the terminal set, the one left out
+      # black or white.
+      private def show_pointer_colors : Nil
+        fg = @terminal.colors.pointer_foreground
+        bg = @terminal.colors.pointer_background
+        @region.pointer_colors = if fg || bg
+                                   Grid::PointerColors.new(fg || {0_u8, 0_u8, 0_u8}, bg || {255_u8, 255_u8, 255_u8})
+                                 end
       end
 
       private def flash : Nil

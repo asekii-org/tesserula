@@ -38,17 +38,30 @@ module Tesserula
       # Returns whether the image keeps its shape, as large as fits and
       # centered, instead of stretching over its cells.
       getter? contain : Bool
+      # Returns the image this one keeps its distance from, nil when it has a
+      # cell of its own.
+      getter parent : Placement?
       # :nodoc:
       getter list : PageList
-      @pin : Pin
+      # The cell of an image without a parent.
+      @pin : Pin?
+      # Columns and rows from the parent's cell.
+      @distance = {0, 0}
 
       # :nodoc:
-      def initialize(@graphics : Graphics, @image : Image, @list : PageList, @pin : Pin, @cols : Int32, @rows : Int32,
+      def initialize(@graphics : Graphics, @image : Image, @list : PageList, at : Pin | {Placement, Int32, Int32}, @cols : Int32, @rows : Int32,
                      @source : {Int32, Int32, Int32, Int32}, @offset : {Int32, Int32}, @layer : ImageLayer, @z : Int32,
                      @contain : Bool)
+        if at.is_a?(Pin)
+          @pin = at
+        else
+          @parent = at[0]
+          @distance = {at[1], at[2]}
+        end
       end
 
-      # Removes the image from the screen; nothing when it is gone.
+      # Removes the image from the screen, with those placed relative to it;
+      # nothing when it is gone.
       def remove : Nil
         @graphics.delete(&.same?(self))
       end
@@ -58,31 +71,46 @@ module Tesserula
         @graphics.placements.any?(&.same?(self))
       end
 
-      # Moves the image to the cell at column *x*, row *y* of its screen.
+      # Moves the image to the cell at column *x*, row *y* of its screen, or of
+      # an image with a `#parent`, *x* columns and *y* rows from that one's.
       #
-      # Raises `IndexError` outside the screen.
+      # Raises `IndexError` outside the screen without a parent.
       def move(x : Int32, y : Int32) : Nil
         return unless placed?
-        raise IndexError.new unless 0 <= x < @list.cols && 0 <= y < @list.rows
-        @list.untrack(@pin)
-        @pin = @list.pin(x, y)
+        if pin = @pin
+          raise IndexError.new unless 0 <= x < @list.cols && 0 <= y < @list.rows
+          @list.untrack(pin)
+          @pin = @list.pin(x, y)
+        else
+          @distance = {x, y}
+        end
         @graphics.changed
       end
 
       # :nodoc:
       # The index of the anchor's row in its list.
       def index : Int32
-        @list.index(@pin.ref)
+        if pin = @pin
+          @list.index(pin.ref)
+        else
+          (parent.try(&.index) || 0) + @distance[1]
+        end
       end
 
       # :nodoc:
       def col : Int32
-        @pin.col
+        @pin.try(&.col) || (parent.try(&.col) || 0) + @distance[0]
+      end
+
+      # :nodoc:
+      # How many images it is placed relative to, through each other.
+      def depth : Int32
+        parent.try { |image| image.depth + 1 } || 0
       end
 
       # :nodoc:
       def drop : Nil
-        @list.untrack(@pin)
+        @pin.try { |pin| @list.untrack(pin) }
       end
     end
 
@@ -186,14 +214,17 @@ module Tesserula
         made
       end
 
-      # Removes the placements the block selects.
+      # Removes the placements the block selects and those relative to them.
       def delete(& : Placement -> Bool) : Nil
+        selected = @placements.select { |placement| yield placement }
         gone = [] of Image
-        @placements.reject! do |placement|
-          next false unless yield placement
-          placement.drop
-          gone << placement.image
-          true
+        until selected.empty?
+          @placements.reject! { |placement| selected.any?(&.same?(placement)) }
+          selected.each do |placement|
+            placement.drop
+            gone << placement.image
+          end
+          selected = @placements.select { |placement| placement.parent.try { |image| selected.any?(&.same?(image)) } }
         end
         release(gone)
       end
@@ -215,7 +246,7 @@ module Tesserula
 
       # Drops the placements whose rows left the history.
       def prune : Nil
-        delete { |p| p.index + p.rows <= p.list.first_shown }
+        delete { |p| p.parent.nil? && p.index + p.rows <= p.list.first_shown }
       end
 
       # Moves the animations on to *now*; returns the milliseconds until the
@@ -267,6 +298,9 @@ module Tesserula
       graphics.placements.select(&.list.same?(list))
     end
 
+    # Returns how many images can be placed relative to each other in a chain.
+    MAX_RELATIVE_DEPTH = 8
+
     # Shows *image* at the cursor, or at the cell *at* (column, row) without
     # moving the cursor, and returns the placement to move or remove it by.
     #
@@ -282,14 +316,32 @@ module Tesserula
     # logo.remove
     # ```
     #
-    # Raises `IndexError` when *at* is outside the screen and `ArgumentError`
-    # when *source* is empty.
+    # With *relative_to*, *at* counts from that image's cell instead and may be
+    # negative: the image moves, scrolls and goes with the other one. The cursor
+    # stays.
+    #
+    # ```
+    # frame = term.place_image(border, cols: 22, rows: 12)
+    # term.place_image(photo, cols: 20, rows: 10, relative_to: frame, at: {1, 1}, z: 1)
+    # ```
+    #
+    # Raises `IndexError` when *at* is outside the screen, and `ArgumentError`
+    # when *source* is empty, *relative_to* is gone or more than
+    # `MAX_RELATIVE_DEPTH` images hang on each other.
     def place_image(image : Image, *, cols : Int32? = nil, rows : Int32? = nil, at : {Int32, Int32}? = nil,
-                    source : {Int32, Int32, Int32, Int32}? = nil, offset : {Int32, Int32} = {0, 0},
-                    layer : ImageLayer = ImageLayer::AboveText, z : Int32 = 0, contain : Bool = false,
+                    relative_to : Placement? = nil, source : {Int32, Int32, Int32, Int32}? = nil,
+                    offset : {Int32, Int32} = {0, 0}, layer : ImageLayer = ImageLayer::AboveText, z : Int32 = 0, contain : Bool = false,
                     cursor : ImageCursor = ImageCursor::After) : Placement
       source = crop_source(image, source)
       cols, rows = image_cells(source, cols, rows, offset)
+      if relative_to
+        raise ArgumentError.new("the image it is relative to is gone") unless graphics.placements.any?(&.same?(relative_to))
+        raise ArgumentError.new("more than #{MAX_RELATIVE_DEPTH} relative images") if relative_to.depth >= MAX_RELATIVE_DEPTH
+        placement = Placement.new(graphics, image, relative_to.list, {relative_to, *(at || {0, 0})}, cols, rows, source,
+          offset, layer, z, contain)
+        graphics.place(placement)
+        return placement
+      end
       screen = @screen
       x, y = at || {screen.cursor.x, screen.cursor.y}
       raise IndexError.new unless 0 <= x < screen.cols && 0 <= y < screen.rows

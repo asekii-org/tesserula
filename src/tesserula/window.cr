@@ -287,6 +287,12 @@ module Tesserula
     # Changes asked from any thread that `#run` makes on its own.
     @requests = [] of Proc(Fenestra::Window, Nil)
     @lock = Mutex.new
+    # The thread `#run` is on, and what other threads left for it to do.
+    @thread : Thread? = nil
+    @tasks = [] of Proc(Nil)
+    @pointer_images = PointerImages.new
+    @pointer_shape = PointerShape::Default
+    @pointer_colors : Grid::PointerColors? = nil
     @suspended = false
     @tiled = false
     # The minimum size or dock thickness last asked for, in logical pixels.
@@ -310,7 +316,7 @@ module Tesserula
                    height : Int32 = 600, @font : Grid::Font = Grid::Font.new, @padding : Int32 = 4,
                    captures : String = ".", screenshot_key : String? = "f12",
                    record_key : String? = "shift+f12", blur : Bool = false, @dock : Dock? = nil,
-                   cells : {Int32, Int32}? = nil, app_id : String = "tesserula")
+                   cells : {Int32, Int32}? = nil, @app_id : String = "tesserula")
       if cells
         cw, ch = Grid::Embed.cell_size(@font)
         width = cw * Math.max(cells[0], MIN_CELLS[0]) + 2 * @padding
@@ -319,7 +325,7 @@ module Tesserula
       @native = if dock = @dock
                   dock_surface(dock)
                 else
-                  Fenestra::Window.new(@title, width, height, app_id: app_id)
+                  Fenestra::Window.new(@title, width, height, app_id: @app_id)
                 end
       @blur = blur
       @native.blur = blur
@@ -387,6 +393,7 @@ module Tesserula
     end
 
     private def show : Nil
+      @thread = Thread.current
       embed = Grid::BufferEmbed.new(@surface, @lock.synchronize { zoomed }, @padding)
       @embed = embed
       @main = Target.new(@native, embed)
@@ -402,6 +409,7 @@ module Tesserula
           apart.target.native.each_event { |event| feed_apart(embed, layer, apart, event) }
         end
         apply_requests
+        run_tasks
         if @suspended || @off_screen
           @surface.synchronize { @surface.run_timers }
         else
@@ -424,6 +432,7 @@ module Tesserula
       @main = nil
       embed.try &.close
       close_portal
+      forget_notes
     end
 
     # Closes the window; any thread may call it.
@@ -561,7 +570,7 @@ module Tesserula
     def notify(title : String, body : String) : Nil
       return if @focused
       summary, text = title.empty? ? {body, ""} : {title, body}
-      Window.launch("notify-send", ["--app-name=tesserula", "--icon=tesserula", "--", summary, text])
+      Window.launch("notify-send", ["--app-name=#{@app_id}", "--icon=#{@app_id}", "--", summary, text])
     end
 
     # Opens *uri* in the desktop's application for it, through `xdg-open`.
@@ -715,13 +724,29 @@ module Tesserula
       embed.on_wake { native.wake }
       embed.on_frame { |frame| show(frame) }
       embed.on_apart { |list| place_apart(embed, list) }
-      embed.on_copy { |text| native.clipboard = text }
-      embed.on_paste { native.clipboard.try { |text| embed.paste(text) } }
-      embed.on_read_clipboard { embed.clipboard_text(native.clipboard) }
-      embed.on_select { |text| native.primary_selection = text if @primary_selection }
+      embed.on_copy { |text| here { native.clipboard = text } }
+      embed.on_paste { here { native.clipboard.try { |text| embed.paste(text) } } }
+      embed.on_read_clipboard { here { embed.clipboard_text(native.clipboard) } }
+      embed.on_select { |text| here { native.primary_selection = text if @primary_selection } }
+      embed.on_clipboard(
+        ->(data : Hash(String, Bytes), primary : Bool) {
+          here do
+            if !primary
+              native.set_clipboard(data)
+            elsif @primary_selection
+              native.set_primary_selection(data)
+            end
+          end
+        },
+        ->(mime : String, primary : Bool, reply : Bytes? -> Nil) {
+          here { reply.call(primary ? native.primary_selection(mime) : native.clipboard(mime)) }
+        },
+        ->(primary : Bool, reply : Array(String) -> Nil) {
+          here { reply.call(primary ? native.primary_selection_mimes : native.clipboard_mimes) }
+        })
       embed.on_paste_selection do
         next unless @primary_selection
-        native.primary_selection.try { |text| embed.paste(text) unless text.empty? }
+        here { native.primary_selection.try { |text| embed.paste(text) unless text.empty? } }
       end
       embed.on_drag { |text, paths| native.start_drag(text, paths) }
       embed.on_offer_drag do |mimes, actions, update|
@@ -736,12 +761,13 @@ module Tesserula
         ->(mime : String, block : Bytes? -> Nil) { native.read_drop(mime) { |bytes| block.call(bytes) } },
         ->(action : Grid::DragAction) { native.finish_drop(Fenestra::DragAction.new(action.value)) })
       native.hold_drops = true
-      embed.on_activation_token { native.request_activation_token { |token| embed.activation_token(token) } }
-      embed.on_attention { native.request_attention }
+      embed.on_activation_token { here { native.request_activation_token { |token| embed.activation_token(token) } } }
+      embed.on_attention { here { native.request_attention } }
       embed.on_pointer do |shape|
-        cursor = Fenestra::Cursor.parse(shape.to_s)
-        native.cursor = cursor
-        @aparts.each_value { |a| a.target.native.cursor = cursor }
+        here { @pointer_shape = shape; show_pointer }
+      end
+      embed.on_pointer_colors do |colors|
+        here { @pointer_colors = colors; show_pointer }
       end
       embed.on_watch do |fd, ready|
         if ready
@@ -751,6 +777,35 @@ module Tesserula
         else
           native.unwatch(fd)
         end
+      end
+    end
+
+    # Runs the block on the thread of `#run`, the only one that may talk to the
+    # compositor: at once when called there, else on its next turn. Terminals
+    # and surfaces may be used from any thread through `Grid::Surface#update`.
+    private def here(&block : ->) : Nil
+      return block.call if Thread.current.same?(@thread)
+      @lock.synchronize { @tasks << block }
+      @native.wake
+    end
+
+    private def run_tasks : Nil
+      tasks = @lock.synchronize { @tasks.dup.tap { @tasks.clear } }
+      tasks.each &.call
+    end
+
+    private def show_pointer : Nil
+      show_pointer(@native)
+      @aparts.each_value { |apart| show_pointer(apart.target.native) }
+    end
+
+    # Shows the pointer the surface wants over *native*, in the theme's colors
+    # when it lacks the shape.
+    private def show_pointer(native : Fenestra::Surface) : Nil
+      if image = @pointer_colors.try { |colors| @pointer_images[@pointer_shape, colors] }
+        native.cursor_image(image.rgba, image.width, image.height, image.hot_x, image.hot_y)
+      else
+        native.cursor = Fenestra::Cursor.parse(@pointer_shape.to_s)
       end
     end
 
@@ -1140,3 +1195,6 @@ module Tesserula
     end
   end
 end
+
+require "./window/pointer_image"
+require "./window/host"

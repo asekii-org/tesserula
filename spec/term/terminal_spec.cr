@@ -475,6 +475,27 @@ describe Terminal do
       expect_raises(IndexError) { term.place_image(image, at: {10, 0}) }
     end
 
+    it "keeps images relative to others" do
+      term = Terminal.new(10, 6)
+      frame = term.place_image(image, at: {2, 1})
+      photo = term.place_image(image, relative_to: frame, at: {-1, 2})
+      label = term.place_image(image, relative_to: photo)
+      term.cursor.should eq({0, 0})
+      term.placement_cell(photo).should eq({3, 1})
+      frame.move(5, 0)
+      photo.move(1, 1)
+      {term.placement_cell(photo), term.placement_cell(label)}.should eq({ {1, 6}, {1, 6} })
+      term.move_to(0, 5)
+      term.write("\n")
+      term.placement_cell(label).should eq({0, 6})
+      other = term.place_image(image, at: {0, 0})
+      frame.remove
+      {photo.placed?, label.placed?, other.placed?}.should eq({false, false, true})
+      expect_raises(ArgumentError, "gone") { term.place_image(image, relative_to: photo) }
+      Terminal::MAX_RELATIVE_DEPTH.times { other = term.place_image(image, relative_to: other) }
+      expect_raises(ArgumentError, "more than 8") { term.place_image(image, relative_to: other) }
+    end
+
     it "scrolls images with the text" do
       term = Terminal.new(10, 3)
       placed = term.place_image(image, at: {0, 2})
@@ -651,7 +672,7 @@ describe Terminal do
       term.icon_title = "icon"
       term.write("\a")
       term.copy("text", :primary)
-      term.notify("done", "all of it")
+      note = term.notify("done", "all of it")
       term.report_status(:working, progress: 150)
       term.statuses.map(&.progress).should eq [100]
       term.clear_status
@@ -668,7 +689,7 @@ describe Terminal do
       term.request_attention(:once)
       events.should eq [
         Event::Title.new("one"), Event::Title.new("two"), Event::Title.new("one"), Event::IconTitle.new("icon"),
-        Event::Bell.new, Event::Clipboard.new(:primary, "text"), Event::Notification.new("done", "all of it"),
+        Event::Bell.new, Event::Clipboard.new(:primary, "text"), Event::Notification.new(note),
         Event::StatusChanged.new("", Terminal::ProgramStatus.new("", :working, progress: 100)),
         Event::StatusChanged.new("", nil), Event::PointerChanged.new(:text), Event::PointerChanged.new(:wait),
         Event::PointerChanged.new(:text), Event::UserVar.new("k", "v"), Event::Badge.new("b"),
@@ -678,6 +699,69 @@ describe Terminal do
       term.off(handler)
       term.bell
       events.size.should eq 19
+    end
+
+    it "shares clipboard data of any type" do
+      term = Terminal.new
+      written = [] of Event::Clipboard
+      term.on(Event::Clipboard) { |ev| written << ev }
+      term.copy({"text/html" => "<b>1</b>", "text/plain" => "1"})
+      term.copy({"image/png" => Bytes[1, 2]}, :primary)
+      term.copy(image(2, 1))
+      written[0].text.should eq "1"
+      written[0].data.should eq({"text/html" => "<b>1</b>".to_slice, "text/plain" => "1".to_slice})
+      written[1].should eq Event::Clipboard.new(:primary, "", {"image/png" => Bytes[1, 2]})
+      Terminal::Image.decode(written[2].data.not_nil!["image/png"]).pixels.should eq image(2, 1).pixels
+      term.on(Event::ClipboardRead) { |ev| ev.reply.call(ev.mime == "image/png" ? Bytes[9] : nil) }
+      term.on(Event::ClipboardTypes) { |ev| ev.reply.call(["image/png"]) }
+      got = [] of Bytes? | Array(String)
+      term.read_clipboard("image/png") { |data| got << data }
+      term.read_clipboard { |data| got << data }
+      term.clipboard_types { |types| got << types }
+      got.should eq [Bytes[9], nil, ["image/png"]]
+    end
+
+    it "tells what the user does with a notification" do
+      term = Terminal.new
+      shown = [] of Terminal::Notification
+      gone = [] of Terminal::Notification
+      term.on(Event::Notification) { |ev| shown << ev.notification }
+      term.on(Event::NotificationClosed) { |ev| gone << ev.notification }
+      heard = [] of Int32? | String
+      note = term.notify("t", "b", id: "x", urgency: :critical, buttons: ["Yes", "No"], timeout: 2.seconds)
+      note.on_activate { |button| heard << button }.on_close { heard << "closed" }
+      shown.should eq [note]
+      {note.urgency.critical?, note.buttons, note.timeout}.should eq({true, ["Yes", "No"], 2.seconds})
+      note.activated
+      note.activated(1)
+      note.activated(2)
+      note.close
+      gone.should eq [note]
+      note.closed!
+      note.closed!
+      note.activated
+      heard.should eq [nil, 1, "closed"]
+    end
+
+    it "keeps track of contexts" do
+      term = Terminal.new(10, 3)
+      events = [] of Event::ContextStarted | Event::ContextEnded
+      term.on(Event::ContextStarted) { |ev| events << ev }
+      term.on(Event::ContextEnded) { |ev| events << ev }
+      remote = term.start_context(:remote, hostname: "far", user: "me")
+      term.in_context(Terminal::Context.new(:elevate, user: "root")) do |t|
+        t.start_context(:command, command_line: "ls")
+        t.contexts.map(&.kind.to_s).should eq %w[Remote Elevate Command]
+        t.write("a\n")
+      end
+      term.contexts.should eq [remote]
+      term.end_context(3)
+      term.end_context
+      events.last.should eq Event::ContextEnded.new(remote, 3)
+      events.size.should eq 6
+      term.write("b\nc\nd\ne")
+      term.scroll_to_context(-1).should be_true
+      term.view_offset.should eq term.history_size
     end
 
     it "reports the working directory" do
