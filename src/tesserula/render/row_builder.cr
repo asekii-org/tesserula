@@ -243,7 +243,17 @@ module Tesserula::Render
         if ol.layered
           emit_layers(y, ol, lay.x0 + cell * lay.cell_w, lay.top, span * lay.cell_w, lay.height, fg)
         else
-          stamp(y, ol, px.round.to_i32, lay.top + lay.ascent - yoff.round.to_i32, fg)
+          baseline = lay.top + lay.ascent - yoff.round.to_i32
+          if symbol?(@cells[cell]) && (k = fit(ol, cell, span)) < 1.0
+            # Centered in its cells and about its own middle.
+            width = (ol.x1 - ol.x0) * ol.size * lay.sx * k
+            left = lay.x0 + cell * lay.cell_w + (span * lay.cell_w - width) / 2
+            middle = (ol.y0 + ol.y1) / 2 * ol.size * lay.sy
+            stamp(y, ol, (left - ol.x0 * ol.size * lay.sx * k).round.to_i32, (baseline - middle * (1 - k)).round.to_i32,
+              fg, k.to_f32)
+          else
+            stamp(y, ol, px.round.to_i32, baseline, fg)
+          end
         end
         return
       end
@@ -257,6 +267,26 @@ module Tesserula::Render
         y0 = lay.top + lay.ascent - ag.top - yoff.round.to_i32
       end
       push(y, x0, y0, ag, fg, ag.color ? Quad::COLOR : 0_u32)
+    end
+
+    # Arrows to miscellaneous symbols, private use icons, and pictographs.
+    private SYMBOLS = {0x2190_u32..0x2bff_u32, 0xe000_u32..0xf8ff_u32, 0x1f000_u32..0x1fbff_u32, 0xf0000_u32..0x10fffd_u32}
+
+    # Whether *ink* shows a symbol or a private use icon, which fonts often draw
+    # wider than its cells. Text keeps its size: accents and slants may reach out.
+    private def symbol?(ink : Ink) : Bool
+      ink.cluster.nil? && SYMBOLS.any?(&.includes?(ink.rune))
+    end
+
+    # How much glyph *ol* shrinks to stay off the text after its *span* cells
+    # from *cell* on; 1.0 where it fits or a blank cell follows.
+    private def fit(ol : OutlineGlyph, cell : Int32, span : Int32) : Float64
+      return 1.0 if ol.empty
+      room = span * @lay.cell_w
+      width = (ol.x1 - ol.x0) * ol.size * @lay.sx
+      return 1.0 if width <= room + 1
+      following = @cells[cell + span]?
+      following.nil? || (following.blank? && width <= room + @lay.cell_w + 1) ? 1.0 : (room / width).to_f64
     end
 
     # Adds the quad of *ag* at *x0*, *y0* to row *y*, cut to the layout's
@@ -277,12 +307,13 @@ module Tesserula::Render
       @scene.rows[y] << Quad.new(x0.to_i16!, y0.to_i16!, ag.x, ay.to_u16!, ag.w, ah.to_u16!, fg, flags)
     end
 
-    # Slug's glyph *ol* with its pen at *x*, *baseline* in row *y*.
-    private def stamp(y : Int32, ol : OutlineGlyph, x : Int32, baseline : Int32, fg : UInt32) : Nil
+    # Slug's glyph *ol*, *k* times its size, with its pen at *x*, *baseline* in
+    # row *y*.
+    private def stamp(y : Int32, ol : OutlineGlyph, x : Int32, baseline : Int32, fg : UInt32, k : Float32 = 1_f32) : Nil
       return if ol.empty
       lay = @lay
-      sx = ol.size * lay.sx.to_f32
-      sy = ol.size * lay.sy.to_f32
+      sx = ol.size * lay.sx.to_f32 * k
+      sy = ol.size * lay.sy.to_f32 * k
       i = ol.template
       i.xform = StaticArray[sx, 0_f32, ol.slant * sy, -sy]
       origin = i.origin
@@ -434,7 +465,7 @@ module Tesserula::Render
         else
           stamp(y, ol, (pen + sg.x_offset * sc).round.to_i32, ay + @lay.ascent - (sg.y_offset * sc).round.to_i32, fg)
         end
-      elsif (ag = @glyph_cache.glyph(f, sg.gid, 1, @lay)) && ag.w > 0 && ag.h > 0
+      elsif (ag = @glyph_cache.glyph(f, sg.gid, Math.max((adv / @lay.cell_w).round.to_i, 1), @lay)) && ag.w > 0 && ag.h > 0
         if ag.color
           x0 = (pen + (adv - ag.w) / 2).round.to_i32
           y0 = ay + (ah - ag.h.to_i32) // 2

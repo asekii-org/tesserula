@@ -1,7 +1,8 @@
 module Tesserula::Render::Glyphs
   # A point of an outline in font units (Y up); *on* tells on-curve
-  # points from quadratic control points.
-  record Point, x : Int32, y : Int32, on : Bool
+  # points from control points, *cubic* those of cubic curves (CFF fonts)
+  # from quadratic ones.
+  record Point, x : Int32, y : Int32, on : Bool, cubic : Bool = false
 
   # A simple TrueType glyph (OpenType `glyf` record without composites or
   # instructions): closed contours of points, walked with TrueType rules.

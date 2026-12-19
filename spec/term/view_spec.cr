@@ -167,6 +167,44 @@ describe Terminal::View do
     view.terminal.view_offset.should eq 3
   end
 
+  it "scrolls rows with the wheel and pixels with a touchpad, which glides on" do
+    surface = Grid::Surface.new(10, 4)
+    view = Terminal::View.new(surface.root)
+    term = view.terminal
+    term.write((1..200).join('\n'))
+    scroll = ->(dy : Float64, precise : Bool, ended : Bool) do
+      surface.deliver(Grid::Event::Scroll.new(surface.root, 0, 0, 0.5, 0.5, Tesserula::Mods::None, 0_u32, 0.0, dy, precise, ended))
+      frame(surface)
+    end
+    scroll.call(-1.0, false, false)
+    term.view_offset.should eq 3
+    view.wheel_rows = 1
+    scroll.call(1.0, false, false)
+    term.view_offset.should eq 2
+    surface.root.canvas.shifts.should be_empty
+    scroll.call(-0.5, true, false)
+    term.view_offset.should eq 2
+    surface.root.canvas.shifts.map(&.dy).should eq [8]
+    surface.root.canvas.shifts[0].edge[0].rune.unsafe_chr.should eq '1'
+    3.times { scroll.call(-1.5, true, false) }
+    term.view_offset.should eq 7
+    scroll.call(0.0, true, true)
+    deadline = Tesserula.now_ms + 2000
+    until term.view_offset > 9 || Tesserula.now_ms > deadline
+      sleep 5.milliseconds
+      frame(surface)
+    end
+    term.view_offset.should be > 9
+    surface.deliver(Grid::Event::Text.new(surface.root, "x"))
+    frame(surface)
+    term.view_offset.should eq 0
+    surface.root.canvas.shifts.should be_empty
+    view.follow_input = false
+    term.scroll_view(5)
+    surface.deliver(Grid::Event::Text.new(surface.root, "x"))
+    term.view_offset.should eq 5
+  end
+
   it "shows the input method's text until it ends" do
     surface = Grid::Surface.new(10, 2)
     view = Terminal::View.new(surface.root)
@@ -313,6 +351,17 @@ describe Terminal::View do
     shown.term.register_glyph('\u{100000}', glyph)
     shown.show
     shown.color(0, 0).should eq GREEN
+  end
+
+  it "draws color emoji" do
+    shown = Shown.new(8, 2)
+    shown.term.cursor_visible = false
+    shown.term.write("\u{1F7E5}\u{1F7E6}")
+    shown.show
+    r, g, b = shown.color(0, 0, dx: 1.0)
+    (r > 150 && g < 110 && b < 110).should be_true
+    r, g, b = shown.color(2, 0, dx: 1.0)
+    (b > 150 && r < 110).should be_true
   end
 
   it "draws smooth regions between rows" do
