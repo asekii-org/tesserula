@@ -6,6 +6,10 @@ module Tesserula::Grid
     Underline
   end
 
+  # Returns the colors a mouse pointer shows in: its body in *foreground*, its
+  # outline in *background*.
+  record PointerColors, foreground : Palette::RGB, background : Palette::RGB
+
   # Returns where a region's text cursor is, in its content, its shape, its
   # color, nil for the theme's, and the color of the text under a block, nil
   # for the cell's background.
@@ -48,6 +52,9 @@ module Tesserula::Grid
     # Returns the mouse pointer shape over the region; nil takes the
     # parent's.
     getter pointer : PointerShape? = nil
+    # Returns the colors of the mouse pointer over the region, nil for the
+    # parent's.
+    getter pointer_colors : PointerColors? = nil
 
     @children = [] of Region
     @handlers = [] of Proc(Event, Nil)
@@ -307,6 +314,16 @@ module Tesserula::Grid
         @surface.invalidate if @cursor
       end
       idle
+    end
+
+    # Sets the colors of the mouse pointer over the region; nil takes the
+    # parent's, at last the pointer theme's.
+    def pointer_colors=(colors : PointerColors?) : PointerColors?
+      unless colors == @pointer_colors
+        @pointer_colors = colors
+        @surface.update_pointer
+      end
+      colors
     end
 
     # Sets the mouse pointer shape over the region; nil takes the parent's.

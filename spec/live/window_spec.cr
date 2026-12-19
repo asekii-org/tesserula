@@ -1,4 +1,5 @@
 require "spec"
+require "file_utils"
 require "poltergeist"
 require "../../src/tesserula"
 require "../../src/tesserula/window"
@@ -29,6 +30,8 @@ if ENV["TESSERULA_OTHER_WINDOW"]?
   exit
 end
 
+# Paints the pointer into the output, where screenshots show it.
+ENV["WLR_NO_HARDWARE_CURSORS"] = "1"
 private SESSION = Poltergeist::Nested.available? ? Poltergeist::Nested.new(WIDTH, HEIGHT).tap(&.export) : nil
 Spec.after_suite { SESSION.try &.close }
 
@@ -418,6 +421,103 @@ describe "a terminal in a window" do
       next unless app.session.input_method.active?
       app.session.input_method.commit("é")
       wait_for("composed text") { app.typed == ["é"] }
+    end
+  end
+
+  it "shares data of any type with other programs" do
+    App.open do |app|
+      png = Tesserula::PNG.encode(Bytes[1, 2, 3, 255], 1, 1)
+      app.update { |t| t.copy({"image/png" => png, "text/plain" => "dot"}) }
+      app.session.clipboard.read("image/png").should eq png
+      app.session.clipboard.text.should eq "dot"
+      app.session.clipboard.set({"text/html" => "<b>".to_slice})
+      app.settle
+      got = [] of Bytes? | Array(String)
+      app.update do |t|
+        t.clipboard_types { |types| got << types }
+        t.read_clipboard("text/html") { |data| got << data }
+        t.read_clipboard("image/png") { |data| got << data }
+      end
+      wait_for("answers") { app.surface.synchronize { got.size == 3 } }
+      got.should eq [["text/html"], "<b>".to_slice, nil]
+    end
+  end
+
+  it "serves the terminal: title, size and state of the window" do
+    App.open do |app|
+      app.window.serve(app.view)
+      app.update(&.title=("served"))
+      wait_for("title") { app.session.windows.any?(&.title.== "served") }
+      app.session.command("floating enable")
+      app.settle
+      app.update(&.request_size(50, 12))
+      wait_for("size") { app.ask(&.size) == {50, 12} }
+      app.update(&.window_action(:fullscreen_on))
+      wait_for("fullscreen") { app.window.fullscreen? }
+      app.update(&.window_action(:fullscreen_toggle))
+      wait_for("normal size") { !app.window.fullscreen? }
+    end
+  end
+
+  it "shows notifications and hears of clicks" do
+    dir = File.tempname("tesserula-notify")
+    Dir.mkdir(dir)
+    path = ENV["PATH"]
+    # Stands in for the desktop: keeps its arguments, says the number 7, clicks
+    # the second button once told to and ends when interrupted.
+    File.write("#{dir}/notify-send", <<-SH, 0o755)
+      #!/bin/sh
+      printf '%s\\n' "$@" > #{dir}/arguments
+      trap 'exit 0' INT
+      echo 7
+      while :; do
+        [ -e #{dir}/click ] && rm #{dir}/click && echo 1
+        sleep 0.05
+      done
+      SH
+    ENV["PATH"] = "#{dir}:#{path}"
+    App.open do |app|
+      app.window.serve(app.view)
+      heard = [] of Int32? | String
+      note = nil
+      app.update do |t|
+        t.notify("skipped", occasion: :unfocused)
+        note = t.notify("Done", "a < b", id: "build", urgency: :low, buttons: ["Show", "Again"], timeout: 3.seconds)
+        note.not_nil!.on_activate { |button| heard << button }.on_close { heard << "closed" }
+      end
+      wait_for("notify-send") { File.exists?("#{dir}/arguments") && !File.read("#{dir}/arguments").empty? }
+      app.settle
+      arguments = File.read_lines("#{dir}/arguments")
+      arguments.should contain "--urgency=low"
+      arguments.should contain "--action=1=Again"
+      arguments.should contain "--expire-time=3000"
+      arguments.last(3).should eq ["--", "Done", "a &lt; b"]
+      File.touch("#{dir}/click")
+      wait_for("click") { app.surface.synchronize { heard.size == 1 } }
+      app.surface.update { note.not_nil!.close }
+      wait_for("close") { app.surface.synchronize { heard.size == 2 } }
+      heard.should eq [1, "closed"]
+      app.update(&.notify("Again", id: "build"))
+      wait_for("replacement") { File.read_lines("#{dir}/arguments").includes?("--replace-id=7") }
+    end
+  ensure
+    ENV["PATH"] = path if path
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "shows the pointer in the terminal's colors" do
+    App.open do |app|
+      app.session.pointer.move_to(*app.at(20, 10))
+      app.update do |t|
+        t.colors.pointer_foreground = "#ff0000"
+        t.colors.pointer_background = "#00ff00"
+      end
+      x, y = app.at(20, 10)
+      app.settle
+      shot = app.session.screenshot
+      around = [] of {UInt8, UInt8, UInt8}
+      (-24..24).each { |dy| (-24..24).each { |dx| c = shot[x + dx, y + dy]; around << {c[0], c[1], c[2]} } }
+      around.any? { |(r, g, b)| r > 150 && g < 90 && b < 60 }.should be_true
     end
   end
 end

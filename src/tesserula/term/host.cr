@@ -87,10 +87,44 @@ module Tesserula
       emit Event::Clipboard.new(target, text)
     end
 
-    # Shows a desktop notification (OSC 9, 99, 777). Emits
-    # `Event::Notification`.
-    def notify(title : String, body : String = "") : Nil
-      emit Event::Notification.new(title, body)
+    # Puts *data* on the clipboard *target*: the same content under each of its
+    # MIME types, as `String` or `Bytes`, of which the program that pastes picks
+    # one (OSC 5522).
+    #
+    # ```
+    # term.copy({"text/html" => "<b>42</b>", "text/plain" => "42"})
+    # ```
+    def copy(data : Hash(String, _), target : ClipboardTarget = ClipboardTarget::Clipboard) : Nil
+      bytes = {} of String => Bytes
+      data.each { |mime, content| bytes[mime] = content.to_slice }
+      return if bytes.empty?
+      text = bytes["text/plain;charset=utf-8"]? || bytes["text/plain"]?
+      emit Event::Clipboard.new(target, text ? String.new(text).scrub : "", bytes)
+    end
+
+    # Puts the frame *image* shows on the clipboard *target* as a PNG.
+    def copy(image : Image, target : ClipboardTarget = ClipboardTarget::Clipboard) : Nil
+      copy({"image/png" => PNG.encode(image.pixels, image.width, image.height)}, target)
+    end
+
+    # Reads what the clipboard *target* holds as *mime* and calls *block* with
+    # it, nil when it has nothing of that type (OSC 52, OSC 5522). A `View`
+    # answers; nothing does without one or a handler of `Event::ClipboardRead`.
+    #
+    # ```
+    # term.read_clipboard("image/png") do |png|
+    #   term.place_image(Tesserula::Terminal::Image.decode(png)) if png
+    # end
+    # ```
+    def read_clipboard(mime : String = "text/plain;charset=utf-8", target : ClipboardTarget = ClipboardTarget::Clipboard,
+                       &block : Bytes? ->) : Nil
+      emit Event::ClipboardRead.new(target, mime, block)
+    end
+
+    # Calls *block* with the MIME types the clipboard *target* holds (see
+    # `#read_clipboard`).
+    def clipboard_types(target : ClipboardTarget = ClipboardTarget::Clipboard, &block : Array(String) ->) : Nil
+      emit Event::ClipboardTypes.new(target, block)
     end
 
     # Reports the status of the program *id* (OSC 7501, OSC 9;4): its *state*,

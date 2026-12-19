@@ -38,6 +38,8 @@ module Tesserula::Grid
     # (or holding it during a drag), its nearest ancestor's with one, or
     # `PointerShape::Default`.
     getter pointer = PointerShape::Default
+    # Returns the colors the mouse pointer shows in, nil for its theme's.
+    getter pointer_colors : PointerColors? = nil
     # Whether frames are drawn continuously, for animation, rather than
     # when something changes.
     property? animate = false
@@ -74,6 +76,7 @@ module Tesserula::Grid
     @clicks = 0
     @waker : Proc(Nil)? = nil
     @copier : Proc(String, Nil)? = nil
+    @clipboard_host : ClipboardHost? = nil
     @paster : Proc(Nil)? = nil
     @selector : Proc(String, Nil)? = nil
     @selection_paster : Proc(Nil)? = nil
@@ -84,6 +87,7 @@ module Tesserula::Grid
     @clipboard_reader : Proc(Nil)? = nil
     @clipboard_waiters = Deque(Proc(String?, Nil)).new
     @pointer_watcher : Proc(PointerShape, Nil)? = nil
+    @pointer_colors_watcher : Proc(PointerColors?, Nil)? = nil
     @motion_watchers = [] of Proc(Int32, Int32, Nil)
     @watches = {} of Int32 => {Ready, Proc(Ready, Nil)}
     @watcher : Proc(Int32, Ready?, Nil)? = nil
@@ -431,6 +435,53 @@ module Tesserula::Grid
       @copier.try &.call(text)
     end
 
+    # The types text goes by, the one to read first.
+    private TEXT_TYPES = {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"}
+
+    # Puts *data* on the clipboard, or with *primary* in the primary selection:
+    # the same content under each of its MIME types, of which the program that
+    # pastes picks one. A host that only takes text gets that, if there is any.
+    #
+    # ```
+    # surface.copy({"image/png" => png, "text/plain" => "a chart".to_slice})
+    # ```
+    def copy(data : Hash(String, Bytes), *, primary : Bool = false) : Nil
+      return if data.empty?
+      if host = @clipboard_host
+        host.write.call(data, primary)
+      elsif type = TEXT_TYPES.find { |t| data.has_key?(t) }
+        text = String.new(data[type]).scrub
+        primary ? self.select(text) : copy(text)
+      end
+    end
+
+    # Reads the clipboard, or with *primary* the primary selection, as *mime*
+    # and calls *block* with the data, nil when it has none of that type.
+    # Returns false, without calling *block*, when the host cannot read it.
+    def read_clipboard(mime : String, *, primary : Bool = false, &block : Bytes? ->) : Bool
+      if host = @clipboard_host
+        host.read.call(mime, primary, ->(data : Bytes?) { synchronize { block.call(data) }; nil })
+        true
+      elsif !primary && TEXT_TYPES.includes?(mime)
+        read_clipboard { |text| block.call(text.try(&.to_slice)) }
+      else
+        false
+      end
+    end
+
+    # Calls *block* with the MIME types the clipboard, or with *primary* the
+    # primary selection, holds. Returns false, without calling *block*, when
+    # the host cannot tell.
+    def clipboard_types(*, primary : Bool = false, &block : Array(String) ->) : Bool
+      return false unless host = @clipboard_host
+      host.types.call(primary, ->(types : Array(String)) { synchronize { block.call(types) }; nil })
+      true
+    end
+
+    # :nodoc:
+    def clipboard_host=(@clipboard_host : ClipboardHost?) : ClipboardHost?
+    end
+
     # Asks for the clipboard's text, which comes back as an `Event::Paste`
     # to the focused region.
     def paste : Nil
@@ -745,8 +796,25 @@ module Tesserula::Grid
     end
 
     # :nodoc:
-    # Recomputes `#pointer` and reports a change to the embed.
+    def pointer_colors_watcher=(@pointer_colors_watcher : Proc(PointerColors?, Nil)?) : Proc(PointerColors?, Nil)?
+      @pointer_colors_watcher.try &.call(@pointer_colors)
+      @pointer_colors_watcher
+    end
+
+    # :nodoc:
+    # Recomputes `#pointer` and `#pointer_colors` and reports changes to the
+    # embed.
     def update_pointer : Nil
+      colors = nil
+      r = @grab || @hovered
+      while r && colors.nil?
+        colors = r.pointer_colors
+        r = r.parent
+      end
+      unless colors == @pointer_colors
+        @pointer_colors = colors
+        @pointer_colors_watcher.try &.call(colors)
+      end
       shape = PointerShape::Default
       r = @grab || @hovered
       while r

@@ -30,10 +30,12 @@ module Tesserula
       SecondaryPrompt
       # OSC 1337 SetMark: the user can jump to this row.
       Mark
+      # OSC 3008 start: a context starts on this row.
+      ContextStart
 
       SIZE = DoubleWidth | DoubleTop | DoubleBottom
       # The marks of the line starting on the row, which a reflow keeps.
-      MARKS = Prompt | Output | Failed | SecondaryPrompt | Mark
+      MARKS = Prompt | Output | Failed | SecondaryPrompt | Mark | ContextStart
     end
 
     # :nodoc:

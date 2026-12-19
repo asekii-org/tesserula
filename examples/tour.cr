@@ -33,8 +33,7 @@ view = Terminal::View.new(surface.root)
 window = Tesserula::Window.new(surface, title: "tesserula", cells: {80, 26})
 term = view.terminal
 
-term.on(Terminal::Event::Title) { |ev| window.title = ev.text }
-view.on_link { |link| Tesserula::Window.open(link.uri) }
+window.serve(view)
 view.visual_bell = true
 
 term.update do

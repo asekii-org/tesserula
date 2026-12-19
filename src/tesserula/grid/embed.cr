@@ -137,6 +137,18 @@ module Tesserula::Grid
       @surface.synchronize { @surface.activation_token(token) }
     end
 
+    # Lets the surface share data of any type through the clipboard, or the
+    # primary selection where the `Bool` is true: *write* takes data by MIME
+    # type, *read* answers with the data of a type (nil: none) and *types* with
+    # the types there are.
+    #
+    # Without it only text goes through `#on_copy`, `#on_select` and
+    # `#on_read_clipboard`.
+    def on_clipboard(write : Hash(String, Bytes), Bool ->, read : String, Bool, Proc(Bytes?, Nil) ->,
+                     types : Bool, Proc(Array(String), Nil) ->) : Nil
+      @surface.clipboard_host = ClipboardHost.new(write, read, types)
+    end
+
     # Calls *block* when the surface wants the text on the clipboard
     # (`Surface#read_clipboard`); answer each call with `#clipboard_text`.
     def on_read_clipboard(&block : ->) : Nil
@@ -159,6 +171,12 @@ module Tesserula::Grid
     # on every change.
     def on_pointer(&block : PointerShape ->) : Nil
       @surface.pointer_watcher = block
+    end
+
+    # Calls *block* with the colors the mouse pointer should show in, nil for
+    # its theme's, now and on every change.
+    def on_pointer_colors(&block : PointerColors? ->) : Nil
+      @surface.pointer_colors_watcher = block
     end
 
     # Returns the milliseconds until `#update` is due without a wake: 0

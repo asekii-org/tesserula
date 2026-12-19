@@ -584,6 +584,38 @@ describe Terminal::View do
     end
   end
 
+  it "reaches the host's clipboard and colors the pointer" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    term = view.terminal
+    answers = [] of Bytes? | Array(String)
+    term.read_clipboard("image/png") { |data| answers << data }
+    term.clipboard_types { |types| answers << types }
+    answers.should eq [nil, [] of String]
+    copied = [] of String
+    surface.copier = ->(text : String) { copied << text; nil }
+    term.copy({"text/html" => "<i>", "text/plain" => "i"})
+    copied.should eq ["i"]
+
+    held = { {false, {"image/png" => Bytes[1]}}, {true, {} of String => Bytes} }.to_h
+    surface.clipboard_host = Grid::ClipboardHost.new(
+      ->(data : Hash(String, Bytes), primary : Bool) { held[primary] = data; nil },
+      ->(mime : String, primary : Bool, reply : Bytes? -> Nil) { reply.call(held[primary][mime]?) },
+      ->(primary : Bool, reply : Array(String) -> Nil) { reply.call(held[primary].keys) })
+    answers.clear
+    term.read_clipboard("image/png") { |data| answers << data }
+    term.copy({"a/b" => "x"}, :primary)
+    term.clipboard_types(:primary) { |types| answers << types }
+    answers.should eq [Bytes[1], ["a/b"]]
+
+    surface.motion(1, 1, 0.5, 0.5, Tesserula::Mods::None)
+    surface.pointer_colors.should be_nil
+    term.colors.pointer_foreground = "#ff0000"
+    surface.pointer_colors.should eq Grid::PointerColors.new({255_u8, 0_u8, 0_u8}, {255_u8, 255_u8, 255_u8})
+    term.colors.reset
+    surface.pointer_colors.should be_nil
+  end
+
   it "shows one terminal per region" do
     surface = Grid::Surface.new(10, 2)
     Terminal::View.new(surface.root)

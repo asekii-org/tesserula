@@ -24,7 +24,7 @@ and xkbcommon.
 |----------------------|------------------------------------------------------------------------------|
 | `tesserula`          | `Terminal`, `Terminal::View` and the grid with its embeds                    |
 | `tesserula/term`     | only `Terminal`, the screen without drawing                                  |
-| `tesserula/window`   | `Window`, a Wayland window showing a surface; load it besides `tesserula`    |
+| `tesserula/window`   | `Window`, a Wayland window showing a surface                                 |
 
 ## Usage
 
@@ -46,7 +46,9 @@ end
 
 surface.root.on(Tesserula::Grid::Event::Text) { |ev| term.write(ev.text) }
 surface.root.focus
-Tesserula::Window.new(surface, title: "demo").run
+window = Tesserula::Window.new(surface, title: "demo")
+window.serve(view) # title, notifications, links, window actions and size
+window.run
 ```
 
 `crystal run examples/tour.cr` shows most of it.
@@ -130,19 +132,39 @@ Positions count from 0, x before y.
 | RIS, DECSTR                                | `reset`, `soft_reset`                                                            |
 | OSC 8                                      | `link`, `link=`, `View#on_link`                                                  |
 | OSC 66                                     | `write_sized`                                                                    |
-| kitty graphics, sixel, OSC 1337 `File`     | `Image`, `place_image`, `inline_image`, `write_image`                            |
+| kitty graphics, sixel, OSC 1337 `File`     | `Image`, `place_image` (also `relative_to:` another), `inline_image`, `write_image` |
 | glyph protocol (APC 25a1)                  | `Glyph`, `register_glyph`                                                        |
 | OSC 2254                                   | `smooth_region`                                                                  |
 | kitty multiple cursors                     | `add_cursor`, `remove_cursor`, `clear_cursors`                                   |
-| OSC 4, 5, 10, 11, 12, 17, 19, 104…                 | `colors`                                                                         |
+| OSC 4, 5, 10-14, 17, 19, 21, 104…                  | `colors`                                                                         |
+| OSC 52, 5522                               | `copy`, `read_clipboard`, `clipboard_types`                                      |
+| OSC 3008                                   | `start_context`, `end_context`, `in_context`, `scroll_to_context`                |
 | OSC 133, 633, SetMark                      | `mark_prompt`, `mark_output`, `mark_command_finished`, `set_mark`                |
-| OSC 0, 1, 2, 7, 9, 22, 52, 99, 777, 1337, 7501, XTWINOPS, DECLL, DECSWBV, BEL | `title=`, `working_directory=`, `notify`, `report_status`, `pointer_shape=`, `copy`, `window_action`, `leds=`, `bell_volume=`, `bell`, … |
+| OSC 0, 1, 2, 7, 9, 22, 99, 777, 1337, 7501, XTWINOPS, DECLL, DECSWBV, BEL | `title=`, `working_directory=`, `notify`, `report_status`, `pointer_shape=`, `window_action`, `leds=`, `bell_volume=`, `bell`, … |
 
-What a call asks of the host arrives as an event:
+What a call asks of the host arrives as an event. `Window#serve` acts on the
+title, notifications, clicked links, window actions, attention and size; the
+view on the clipboard, the pointer and, with `visual_bell`, the bell. The rest is
+for your app to show: the badge, LEDs, program statuses, user variables, marks
+and contexts. Without a `Window`, all but the view's are:
 
 ```crystal
-term.on(Tesserula::Terminal::Event::Title) { |ev| window.title = ev.text }
-term.on(Tesserula::Terminal::Event::Notification) { |ev| window.notify(ev.title, ev.body) }
+term.on(Tesserula::Terminal::Event::Title) { |ev| my_title = ev.text }
+term.on(Tesserula::Terminal::Event::Badge) { |ev| my_badge = ev.format }
+```
+
+An embed shares clipboard data other than text once it has
+`Grid::Embed#on_clipboard`.
+
+Notifications tell what the user does with them, and the clipboard holds data of
+any type:
+
+```crystal
+note = term.notify("Build failed", "3 errors", urgency: :critical, buttons: ["Show", "Retry"])
+note.on_activate { |button| retry if button == 1 }
+
+term.copy({"text/html" => "<b>42</b>", "text/plain" => "42"})
+term.read_clipboard("image/png") { |png| show(png) if png }
 ```
 
 These have no call:
@@ -151,8 +173,10 @@ These have no call:
   `mode?`, `colors` and the other getters.
 - Keyboard, mouse, paste and focus encodings: the region gets typed events
   (`Grid::Event::Input`, `Text`, `Paste`, `Press`, `Scroll`, …).
-- Clipboard reads (text only), drag and drop, activation tokens and theme
-  changes: `Grid::Surface` has them.
+- Drag and drop, activation tokens and theme changes: `Grid::Surface` has them.
+- Control of right-to-left layout (mode 2501, BDSM).
+- Soft fonts (DECDLD): `register_glyph`. ReGIS and Tektronix drawing:
+  `place_image`. Printing (MC): print `text`.
 - Saving some attributes or one title only (XTPUSHSGR and XTWINOPS 22 with
   parameters): use `Pen#with`, `title` and `icon_title`.
 - Kitty image ids, numbers, chunks and quotas: you hold the `Image` and the
