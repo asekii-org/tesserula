@@ -73,7 +73,8 @@ term.row_text(0) # => "ok"
   `@native` in hooks with `here { }`.
 - A commented `private def` inside a `record ... do` block breaks `crystal docs`
   (a compiler bug). Reopen the `struct` after the `record` instead.
-- New protocol support: method, spec, row in `guides/protocols.md`.
+- New protocol support: method, spec, a guide in `guides/protocols/` and its
+  row in `guides/protocols.md`.
 
 ### Checks
 

@@ -31,8 +31,14 @@ term.pen = Tesserula::Terminal::Pen::DEFAULT
 ```crystal
 term.colors[1] = "#ff5555"
 term.colors.background = "navy"
+term.colors[Tesserula::Palette::CURSOR] = "#ffcc00"
 term.colors.push # ... pop, reset
 ```
+
+Past the 256 palette colors, `Palette` names the extra ones: `CURSOR`,
+`FOREGROUND`, `BACKGROUND`, the selection's, the special colors of bold and the
+other styles, and `POINTER_FOREGROUND` and `POINTER_BACKGROUND`. nil takes the
+theme's color back.
 
 Links, larger text and protected text:
 
@@ -103,8 +109,9 @@ end
 ```
 
 The status line takes the last row. It is cut when the terminal gets narrower, so
-write it again on `Event::Resized`. `Options#pages` gives a terminal up to six
-pages, which `go_to_page` switches.
+write it again on `Event::Resized`, which also comes when the cells change size
+in pixels. `Options#pages` gives a terminal up to six pages, which `go_to_page`
+switches.
 
 ## Reading
 
@@ -112,6 +119,7 @@ pages, which `go_to_page` switches.
 term.row_text(0)
 term.row_text(-1)  # the newest row of the history; IndexError without one
 term.cell(0, 0).fg
+term.cell(0, 0, page: 1) # of another page
 term.text          # history and screen, wrapped rows joined
 term.size          # columns and rows
 ```

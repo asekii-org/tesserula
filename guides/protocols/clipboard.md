@@ -1,0 +1,35 @@
+# Clipboard
+
+Programs put text and other data on the clipboard and read it back. The calls
+are methods of `Terminal`.
+
+| Sequence                    | Form                                           | Call                               |
+|-----------------------------|------------------------------------------------|------------------------------------|
+| OSC 52 set                  | `OSC 52 ; c ; BASE64 ST` (`c`, `p`, `s`)       | `copy(text, target)`               |
+| OSC 52 read                 | `OSC 52 ; c ; ? ST`                            | `read_clipboard(mime, target) { }` |
+| OSC 5522 write              | `OSC 5522 ; type=write ST`, then `wdata`, `walias` | `copy(hash, target)`           |
+| OSC 5522 read               | `OSC 5522 ; type=read ; BASE64 MIME TYPES ST`  | `read_clipboard`, `clipboard_types` |
+| OSC 1337 CopyToClipboard    | `OSC 1337 ; CopyToClipboard= ST` … `OSC 1337 ; EndCopy ST` | `copy(text)`           |
+
+Targets are `ClipboardTarget::Clipboard`, `Primary` and `Selection` (`c`, `p`,
+`s`); OSC 5522 knows the first two (`loc=primary`).
+
+```crystal
+term.copy("text")
+term.copy("selected", :primary)
+term.copy({"text/html" => "<b>42</b>", "text/plain" => "42"})
+
+term.clipboard_types { |types| p types }
+term.read_clipboard("image/png") do |png|
+  p png.try(&.size) # nil when the clipboard has none
+end
+```
+
+- Each call emits an event: `Event::Clipboard`, `Event::ClipboardRead` and
+  `Event::ClipboardTypes`, the last two with a `reply` proc. A `View` acts on
+  them with the surface's clipboard; see [The host](../host.md).
+- `copy(image)` puts an `Image`'s frame on the clipboard as PNG.
+- `tesserula-vt` answers reads only with its `Options#read_clipboard`, or, for
+  OSC 5522, the password of a paste event (mode 5522).
+
+Back to [Protocols](../protocols.md).
