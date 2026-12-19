@@ -487,18 +487,29 @@ describe "a terminal in a window" do
       end
       wait_for("notify-send") { File.exists?("#{dir}/arguments") && !File.read("#{dir}/arguments").empty? }
       app.settle
-      arguments = File.read_lines("#{dir}/arguments")
-      arguments.should contain "--urgency=low"
-      arguments.should contain "--action=1=Again"
-      arguments.should contain "--expire-time=3000"
-      arguments.last(3).should eq ["--", "Done", "a &lt; b"]
+      first = File.read_lines("#{dir}/arguments")
+      first.should contain "--urgency=low"
+      first.should contain "--action=1=Again"
+      first.should contain "--expire-time=3000"
+      first.last(3).should eq ["--", "Done", "a &lt; b"]
       File.touch("#{dir}/click")
       wait_for("click") { app.surface.synchronize { heard.size == 1 } }
       app.surface.update { note.not_nil!.close }
       wait_for("close") { app.surface.synchronize { heard.size == 2 } }
       heard.should eq [1, "closed"]
-      app.update(&.notify("Again", id: "build"))
-      wait_for("replacement") { File.read_lines("#{dir}/arguments").includes?("--replace-id=7") }
+      arguments = -> { File.read_lines("#{dir}/arguments") }
+      # The first is gone: nothing to replace.
+      app.update(&.notify("Second", id: "build").on_activate { heard << "second" }.on_close { heard << "replaced" })
+      wait_for("second") { arguments.call.includes?("Second") }
+      arguments.call.none?(&.starts_with?("--replace-id")).should be_true
+      sleep 150.milliseconds
+      app.update(&.notify("Third", id: "build").on_activate { |button| heard << button })
+      wait_for("replacement") { arguments.call.includes?("--replace-id=7") }
+      wait_for("end of the second") { app.surface.synchronize { heard.last == "replaced" } }
+      File.touch("#{dir}/click")
+      # The button is out of range for it, so only its end can be heard.
+      app.settle
+      app.surface.synchronize { heard.dup }.should eq [1, "closed", "replaced"]
     end
   ensure
     ENV["PATH"] = path if path
