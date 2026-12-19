@@ -7,6 +7,7 @@ pixels = Bytes.new(32 * 32 * 4, 255_u8) # straight RGBA, rows from the top
 image = Tesserula::Terminal::Image.new(32, 32, pixels)
 placed = term.place_image(image, cols: 8)
 placed.move(20, 2)
+placed.cell # => {20, 2}; the row is negative once it scrolled into the history
 placed.remove
 ```
 
@@ -34,11 +35,33 @@ image.draw(Bytes.new(8 * 8 * 4, 128_u8), 4, 4, 8, 8) # over the frame shown
 
 image.set_gap(0, 100)                # milliseconds
 image.add_frame(pixels, 100)
-image.play
+image.play                           # without end
+image.play(3)                        # three times
+image.loops = 2                      # without starting it
 image.stop
 ```
 
 Every place that shows the image follows.
+
+### Images by id
+
+`image_store` keeps images and placements by number, as kitty graphics names
+them. Placing again with the same nonzero placement id moves it; storing another
+image under an id removes everything that showed the old one.
+
+```crystal
+store = term.image_store
+store.store(1, image)
+store.place(1, 2, cols: 8)             # placement 2, options of place_image
+store.placement?(1, 2)                 # => the placement, nil once gone
+store.place_virtual(1, 3, 4, 2, {0, 0, 32, 32})
+term.write_image(store.virtual?(1, 3).not_nil!.inline)
+store.remove { |image_id, id| id == 2 }
+store.delete(1)                        # the image and all that shows it
+```
+
+`release` forgets an image once nothing shows it anymore, `clear` forgets them
+all.
 
 ### Images in cells
 

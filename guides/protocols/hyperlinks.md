@@ -1,0 +1,31 @@
+# Hyperlinks
+
+A hyperlink makes the text written while it is on clickable. The calls are
+methods of `Terminal`.
+
+| Sequence | Form                          | Call                          |
+|----------|-------------------------------|-------------------------------|
+| OSC 8    | `OSC 8 ; id=ID ; URI ST`      | `link=` with a `Link`, `link(uri, id) { }` |
+| OSC 8    | `OSC 8 ; ; ST` (empty URI)    | `link = nil`                  |
+
+```crystal
+term.link("https://example.org", "docs") { |t| t.write("the docs") }
+
+term.link = "https://example.org/a" # from here on
+term.write("a link")
+term.link = nil                      # ends it
+
+term.link = Tesserula::Link.new("x1", "https://example.org/b")
+term.write("one link")
+term.link = nil
+term.link # => nil
+```
+
+- Cells with the same id and URI are one link, also where other text lies
+  between them.
+- `View#on_link` hears the link the user clicks with the left button.
+  `Window#serve` opens it unless you pass `links: false`; see
+  [The host](../host.md).
+- Parameters other than `id=` are dropped.
+
+Back to [Protocols](../protocols.md).
