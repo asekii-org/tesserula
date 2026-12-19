@@ -670,6 +670,53 @@ describe Terminal do
       expect_raises(IndexError) { term.colors[256] }
     end
 
+    it "saves colors in numbered slots" do
+      term = Terminal.new
+      colors = term.colors
+      colors[1] = "#010101"
+      colors.push
+      colors[1] = "#020202"
+      colors.push(5)
+      colors[1] = "#030303"
+      {colors.saved_top, colors.saved_count}.should eq({5, 2})
+      colors.pop(1)
+      colors[1].should eq({1_u8, 1_u8, 1_u8})
+      {colors.saved_top, colors.saved_count}.should eq({5, 1})
+      colors.pop
+      colors[1].should eq({2_u8, 2_u8, 2_u8})
+      {colors.saved_top, colors.saved_count}.should eq({4, 0})
+      colors.push(11)
+      colors.saved_count.should eq 0
+      colors.push
+      term.reset
+      {colors.saved_top, colors.saved_count}.should eq({0, 0})
+    end
+
+    it "reads and sets extra colors by index" do
+      term = Terminal.new
+      term.colors[Tesserula::Palette::FOREGROUND] = {1_u8, 2_u8, 3_u8}
+      term.colors.foreground.should eq({1_u8, 2_u8, 3_u8})
+      term.colors[Tesserula::Palette::SPECIAL_BOLD] = "#040506"
+      term.colors.bold.should eq({4_u8, 5_u8, 6_u8})
+      term.colors[Tesserula::Palette::SPECIAL_BOLD] = nil
+      term.colors.bold.should be_nil
+      term.colors[Tesserula::Palette::POINTER_BACKGROUND].should be_a(Tesserula::Palette::RGB)
+      expect_raises(IndexError) { term.colors[Tesserula::Palette::POINTER_BACKGROUND + 1] }
+    end
+
+    it "reports and restores character sets" do
+      term = Terminal.new
+      term.designate(1, :dec_special)
+      term.invoke(1)
+      saved = term.charsets
+      {saved[1], saved.gl, saved.gr}.should eq({Terminal::Charset::DECSpecial, 1, 2})
+      term.reset
+      term.charsets.gl.should eq 0
+      term.charsets = saved
+      term.write("q")
+      term.row_text(0).should eq "─"
+    end
+
     it "keeps extra cursors" do
       term = Terminal.new(5, 5)
       term.add_cursor(1, 2, :steady_bar)

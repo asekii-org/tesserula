@@ -17,7 +17,7 @@ from 1, row first.
 | SU, SD, SL, SR, DECSTBM, DECSLRM                                          | `scroll_up`, …, `set_margins`, `set_side_margins`                                                                                |
 | DECFRA, DECERA, DECCRA, DECCARA, DECRARA                                  | `fill_rect`, `erase_rect`, `copy_rect`, `change_attributes`, `reverse_attributes`                                                |
 | DECDWL, DECDHL                                                            | `line_size=`                                                                                                                     |
-| SCS, SO, SI, SS2, SS3                                                     | `designate`, `invoke`, `single_shift`                                                                                            |
+| SCS, SO, SI, SS2, SS3, DECCIR, DECRSPS                                    | `designate`, `invoke`, `single_shift`, `charsets`, `charsets=`                                                                   |
 | SM, RM, DECSET, DECRST                                                    | `set_mode`, `mode?`                                                                                                              |
 | XTSAVE, XTRESTORE                                                         | `save_modes`, `restore_modes`                                                                                                    |
 | modes 1049, 47, 1047                                                      | `alternate_screen=`, `switch_screen`                                                                                             |
@@ -31,6 +31,7 @@ from 1, row first.
 | OSC 2254                                                                  | `smooth_region`                                                                                                                  |
 | kitty multiple cursors                                                    | `add_cursor`, `remove_cursor`, `clear_cursors`                                                                                   |
 | OSC 4, 5, 10-14, 17, 19, 21, 104…                                         | `colors`                                                                                                                         |
+| XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS                                 | `colors.push`, `colors.pop`, `colors.saved_top`, `colors.saved_count`                                                            |
 | OSC 52, 5522                                                              | `copy`, `read_clipboard`, `clipboard_types`                                                                                      |
 | OSC 3008                                                                  | `start_context`, `end_context`, `in_context`, `scroll_to_context`                                                                |
 | OSC 133, 633, SetMark                                                     | `mark_prompt`, `mark_output`, `mark_command_finished`, `set_mark`                                                                |
