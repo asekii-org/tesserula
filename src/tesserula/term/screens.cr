@@ -25,6 +25,19 @@ module Tesserula
       end
     end
 
+    # Holds back what is shown until `#end_update`, for changes that do not fit
+    # in one block; `#update` is safer.
+    def begin_update : Nil
+      @updating += 1
+    end
+
+    # Shows what changed since `#begin_update`.
+    def end_update : Nil
+      return if @updating == 0
+      @updating -= 1
+      @notify.try &.call if @updating == 0
+    end
+
     # :nodoc:
     # Whether an `#update` holds back what is shown.
     def updating? : Bool
@@ -167,6 +180,23 @@ module Tesserula
       fit_screens if had != kind.writable?
       damage
       kind
+    end
+
+    # Returns whether writing goes to the status line.
+    def on_status_line? : Bool
+      @on_status
+    end
+
+    # Makes writing go to the status line, while it is writable, or back to the
+    # screen (DECSASD). `#write_status` does both around a block.
+    def on_status_line=(on : Bool) : Bool
+      on &&= @status_line.writable?
+      return on if on == @on_status
+      @on_status = on
+      @screen = on ? @status : main
+      @screen.break_cluster
+      touch
+      on
     end
 
     # Writes in the block go to the status line (DECSASD), which becomes

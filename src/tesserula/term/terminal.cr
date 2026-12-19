@@ -113,10 +113,10 @@ module Tesserula
       @status.row_text(0)
     end
 
-    # Returns cell *x*, *y*; negative rows are history. Raises `IndexError`
-    # outside the history and the screen.
-    def cell(x : Int32, y : Int32) : Cell
-      main.cell(x, y)
+    # Returns cell *x*, *y*, of page *page* when given; negative rows are
+    # history. Raises `IndexError` outside the history and the screen.
+    def cell(x : Int32, y : Int32, *, page : Int32? = nil) : Cell
+      (page ? page_for(page) : main).cell(x, y)
     end
 
     # Returns the text of the history and the screen, rows joined by
@@ -132,6 +132,11 @@ module Tesserula
     # Returns the rows of history kept above the screen.
     def history_size : Int32
       shown_screen.list.history
+    end
+
+    # Returns the most rows of history the main screen keeps.
+    def history_limit : Int32
+      main.list.history_limit
     end
 
     # Returns the rows of history and screen.

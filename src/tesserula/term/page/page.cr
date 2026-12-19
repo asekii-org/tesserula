@@ -36,6 +36,16 @@ module Tesserula
       SIZE = DoubleWidth | DoubleTop | DoubleBottom
       # The marks of the line starting on the row, which a reflow keeps.
       MARKS = Prompt | Output | Failed | SecondaryPrompt | Mark | ContextStart
+
+      # The marks among these flags as a cell tells them.
+      def line_mark : LineMark
+        mark = LineMark::None
+        return mark if (self & MARKS).none?
+        { {Prompt, LineMark::Prompt}, {Output, LineMark::Output}, {Failed, LineMark::Failed},
+         {SecondaryPrompt, LineMark::Continuation}, {Mark, LineMark::Mark},
+         {ContextStart, LineMark::ContextStart} }.each { |(flag, told)| mark |= told if includes?(flag) }
+        mark
+      end
     end
 
     # :nodoc:

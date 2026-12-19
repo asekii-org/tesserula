@@ -66,6 +66,7 @@ module Tesserula
     ContextStart # a context starts on this line (OSC 3008 ; start)
     Elevated     # written in an `elevate` context
     Remote       # written in a `remote`, `container` or `vm` context
+    Mark         # marked to jump to (OSC 1337 ; SetMark)
   end
 
   # One terminal cell as drawn and inspected: *rune* is its first code

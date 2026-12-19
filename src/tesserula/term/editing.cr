@@ -234,7 +234,8 @@ module Tesserula
 
     # Returns whether `#change_attributes` and `#reverse_attributes` cover
     # the text from the rectangle's first cell to its last, as it wraps,
-    # instead of the rectangle (DECSACE).
+    # instead of the rectangle (DECSACE); the last cell may then lie left of the
+    # first, a width of 0 or less.
     def stream_attributes? : Bool
       @stream_attrs
     end
@@ -271,7 +272,7 @@ module Tesserula
     # the screen, clamped to it (and to the margins with `Mode::Origin`);
     # nil when empty.
     private def area(rect : Rect, stream : Bool = false) : {Int32, Int32, Int32, Int32}?
-      return if rect.width <= 0 || rect.height <= 0
+      return if rect.height <= 0 || (rect.width <= 0 && !stream)
       s = @screen
       if @modes[Mode::Origin]
         t = (rect.y + s.top).clamp(s.top, s.bottom)

@@ -8,7 +8,8 @@ parser, no PTY), drawn on the GPU and embeddable. Linux only. The
 
 - `require "tesserula"`: `Terminal`, `Terminal::View`, `Grid`.
   `tesserula/term`: only `Terminal`, headless. `tesserula/window`: `Window`
-  (Wayland, fenestra).
+  (Wayland, fenestra). `tesserula/program`: `Program`, `PTY`, `Resume` (a
+  program on a pseudo-terminal; its output is not read).
 - Minimal app: `Grid::Surface.new` → `Terminal::View.new(surface.root)` →
   `view.terminal.write(...)` → `Window.new(surface)` → `window.serve(view)` →
   `window.run` (blocks).
@@ -53,6 +54,7 @@ term.row_text(0) # => "ok"
 | `src/tesserula/grid/`        | surface, regions, events, actions, embeds                     |
 | `src/tesserula/render/`      | GPU drawing: glyphs, atlases, passes, Slang shaders           |
 | `src/tesserula/window/`      | `Window#serve`, notifications, recolored pointers             |
+| `src/tesserula/program/`     | `Program`, `PTY`, resume records and rules                    |
 
 `term/` must not require `grid/` or `render/`; only `term/view.cr` does.
 

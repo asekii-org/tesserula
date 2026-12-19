@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.0] - 2026-12-19
+
+### Added
+
+- run programs on a pty and expose state for escape bridges
+
 ## [0.3.1] - 2026-12-19
 
 ### Fixed

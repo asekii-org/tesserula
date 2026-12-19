@@ -1124,7 +1124,8 @@ module Tesserula
         attr |= Attr::Wrap if x == r.page.cols - 1 && r.flags.wrapped?
         link = packed.link == 0 ? nil : r.page.links[packed.link]
         Tesserula::Cell.new(packed.rune, attr, style.fg, style.bg, r.page.cluster(r.row, x), ul_color: style.ul,
-          overline: style.overline, link: link, multicell: r.page.multi(r.row, x))
+          overline: style.overline, link: link, multicell: r.page.multi(r.row, x),
+          mark: x == 0 ? r.flags.line_mark : LineMark::None)
       end
     end
   end

@@ -43,6 +43,13 @@ module Tesserula
       with_pen(pen) { write(text) }
     end
 
+    # Writes *text*, printable ASCII only (0x20 to 0x7e), at the cursor; the
+    # quickest way to write what comes as bytes.
+    def write_ascii(text : Bytes) : Nil
+      @screen.print_ascii(text)
+      touch
+    end
+
     # Writes *char* at the cursor (see `#write`).
     def write(char : Char) : Nil
       if char.ord < 0x20 || char.ord == 0x7f
@@ -98,6 +105,11 @@ module Tesserula
       uri
     end
 
+    # Makes the text written next the hyperlink *link* (see `#link=`).
+    def link=(link : Link) : Link
+      @screen.link = link
+    end
+
     # Makes the text the block writes a hyperlink to *uri* with *id* (see
     # `#link=`), then ends it.
     def link(uri : String, id : String = "", & : self ->) : Nil
@@ -143,6 +155,18 @@ module Tesserula
       cs = @screen.charsets
       cs.single = slot
       @screen.charsets = cs
+    end
+
+    # :nodoc:
+    # The character sets designated and invoked, for what speaks the escape
+    # sequences: it reports and restores them (DECCIR).
+    def charsets : CharsetState
+      @screen.charsets
+    end
+
+    # :nodoc:
+    def charsets=(charsets : CharsetState) : CharsetState
+      @screen.charsets = charsets
     end
 
     # Runs C0 control *byte* as a terminal does.

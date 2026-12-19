@@ -6,7 +6,7 @@ from 1, row first.
 
 | Escape sequences                                                          | Here                                                                                                                             |
 |---------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
-| text, C0 controls                                                         | `write`, `repeat`                                                                                                                |
+| text, C0 controls                                                         | `write`, `write_ascii`, `repeat`                                                                                                 |
 | SGR, XTPUSHSGR                                                            | `Pen`, `pen=`, `with_pen`, `push_pen`, `pop_pen`                                                                                 |
 | CUP, CUU, CUD, CUF, CUB, CNL, CPL, HPA, VPA                               | `move_to`, `cursor_up`, …, `next_line`, `previous_line`, `column=`, `row=`                                                       |
 | IND, RI, NEL, DECBI, DECFI                                                | `index`, `reverse_index`, `newline`, `back_index`, `forward_index`                                                               |
@@ -21,8 +21,8 @@ from 1, row first.
 | SM, RM, DECSET, DECRST                                                    | `set_mode`, `mode?`                                                                                                              |
 | XTSAVE, XTRESTORE                                                         | `save_modes`, `restore_modes`                                                                                                    |
 | modes 1049, 47, 1047                                                      | `alternate_screen=`, `switch_screen`                                                                                             |
-| NP, PP, PPA, PPR, PPB, DECSSDT, DECSASD                                   | `go_to_page`, `show_page`, `status_line=`, `write_status`                                                                        |
-| mode 2026                                                                 | `update`                                                                                                                         |
+| NP, PP, PPA, PPR, PPB, DECSSDT, DECSASD                                   | `go_to_page`, `show_page`, `status_line=`, `on_status_line=`, `write_status`                                                     |
+| mode 2026                                                                 | `update`, `begin_update`, `end_update`                                                                                           |
 | RIS, DECSTR                                                               | `reset`, `soft_reset`                                                                                                            |
 | OSC 8                                                                     | `link`, `link=`, `View#on_link`                                                                                                  |
 | OSC 66                                                                    | `write_sized`                                                                                                                    |
@@ -39,7 +39,7 @@ from 1, row first.
 ## Without a call
 
 - Reports (DSR, DA, DECRQM, XTGETTCAP, …): read `cursor`, `size`, `cell`,
-  `mode?`, `colors` and the other getters.
+  `mode?`, `wrap_pending?`, `history_limit`, `colors` and the other getters.
 - Keyboard, mouse, paste and focus encodings: the region gets typed events
   (`Grid::Event::Input`, `Text`, `Paste`, `Press`, `Scroll`, …).
 - Drag and drop, activation tokens and theme changes: `Grid::Surface` has them.
@@ -53,8 +53,14 @@ from 1, row first.
 - Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call
   it.
 - What only a byte stream needs: conformance levels (DECSCL), 8-bit controls and
-  GR character sets, VT52 mode, user-defined keys (DECUDK), checksums, program
-  resume, tmux control mode and file transfer.
+  GR character sets, VT52 mode, user-defined keys (DECUDK), checksums, tmux
+  control mode and file transfer.
+- Program resume (OSC 7577): `Tesserula::Resume::Records#report` takes what a
+  program reported, once its signature is checked; see
+  [Programs](programs.md).
+
+The `tesserula-vt` shard reads the
+escape sequences of a program and makes these calls.
 
 ## Differences from a terminal
 

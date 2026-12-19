@@ -71,6 +71,12 @@ module Tesserula
         @graphics.placements.any?(&.same?(self))
       end
 
+      # Returns the column and row of its cell on its screen; the row is negative
+      # in the history.
+      def cell : {Int32, Int32}
+        {col, index - @list.active_top}
+      end
+
       # Moves the image to the cell at column *x*, row *y* of its screen, or of
       # an image with a `#parent`, *x* columns and *y* rows from that one's.
       #
@@ -287,9 +293,14 @@ module Tesserula
     # `View` keeps it at its font's.
     getter cell_pixels : {Int32, Int32} = {8, 16}
 
-    # Sets the size of a cell in pixels, where no `View` does.
+    # Sets the size of a cell in pixels, where no `View` does. Emits
+    # `Event::Resized` when it changed.
     def cell_pixels=(size : {Int32, Int32}) : {Int32, Int32}
-      @cell_pixels = {Math.max(size[0], 1), Math.max(size[1], 1)}
+      size = {Math.max(size[0], 1), Math.max(size[1], 1)}
+      return size if size == @cell_pixels
+      @cell_pixels = size
+      emit Event::Resized.new(cols, @height)
+      size
     end
 
     # Returns the images placed on the screen in view and in its history.
