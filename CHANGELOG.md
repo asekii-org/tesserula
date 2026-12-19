@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.3.1] - 2026-12-19
+
+### Fixed
+
+- window: show a notification after a click on one of its id
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

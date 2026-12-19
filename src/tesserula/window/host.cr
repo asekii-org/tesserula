@@ -12,8 +12,8 @@ class Tesserula::Window
   end
 
   @notes = {} of Terminal::Notification => Shown
-  # What the desktop called the last notification of each id.
-  @note_numbers = {} of String => String
+  # The notification of each id that is on the desktop.
+  @notes_by_id = {} of String => Shown
 
   # Does for the terminal of *view* what it asks of its window: takes its title,
   # shows its notifications, opens clicked links, and minimizes, maximizes,
@@ -70,9 +70,15 @@ class Tesserula::Window
   def notify(note : Terminal::Notification) : Nil
     return if (note.occasion.unfocused? && @focused) || (note.occasion.hidden? && !@suspended)
     picture = note.image.try { |image| save_picture(image) }
-    process = Process.new("notify-send", note_arguments(note, picture), input: :close, output: :pipe, error: :close)
+    replaced = note.id.try { |id| @lock.synchronize { @notes_by_id.delete(id) } }
+    process = Process.new("notify-send", note_arguments(note, picture, replaced.try(&.number)), input: :close, output: :pipe, error: :close)
     shown = Shown.new(process)
-    @lock.synchronize { @notes[note] = shown }
+    @lock.synchronize do
+      @notes[note] = shown
+      note.id.try { |id| @notes_by_id[id] = shown }
+    end
+    # It would hear of the clicks on the one in its place.
+    replaced.try { |old| signal(old, Signal::TERM) }
     spawn { follow(note, shown, picture) }
   rescue ex : IO::Error
     picture.try { |path| File.delete?(path) }
@@ -85,13 +91,12 @@ class Tesserula::Window
     end.path
   end
 
-  private def note_arguments(note : Terminal::Notification, picture : String?) : Array(String)
+  private def note_arguments(note : Terminal::Notification, picture : String?, number : String?) : Array(String)
     list = ["--app-name=#{@app_id}", "--icon=#{picture || note.icon || @app_id}", "--print-id", "--wait",
             "--urgency=#{note.urgency.to_s.downcase}", "--action=default=Open"]
     note.buttons.each_with_index { |label, i| list << "--action=#{i}=#{label}" }
     note.timeout.try { |time| list << "--expire-time=#{time.total_milliseconds.to_i}" }
     note.sound.try { |sound| list << "--hint=string:sound-name:#{sound}" }
-    number = note.id.try { |id| @lock.synchronize { @note_numbers[id]? } }
     list << "--replace-id=#{number}" if number
     # Desktops read the body as markup.
     title, body = note.title.empty? ? {note.body, ""} : {note.title, note.body}
@@ -103,21 +108,27 @@ class Tesserula::Window
   private def follow(note : Terminal::Notification, shown : Shown, picture : String?) : Nil
     while line = shown.process.output.gets
       if shown.number.nil?
-        @lock.synchronize do
-          shown.number = line
-          note.id.try { |id| @note_numbers[id] = line }
-        end
+        @lock.synchronize { shown.number = line }
       elsif line == "default" || line.to_i?
+        # The desktop closes it now: one of the same id shown from here on must
+        # not take its place.
+        retire(note, shown)
         @surface.update { note.activated(line.to_i?) }
       end
     end
     shown.process.wait
+    retire(note, shown)
     @lock.synchronize { @notes.delete(note) }
     @surface.update { note.closed! }
   rescue ex : IO::Error
     Log.debug { "notify-send: #{ex.message}" }
   ensure
     picture.try { |path| File.delete?(path) }
+  end
+
+  private def retire(note : Terminal::Notification, shown : Shown) : Nil
+    return unless id = note.id
+    @lock.synchronize { @notes_by_id.delete(id) if @notes_by_id[id]?.same?(shown) }
   end
 
   # Takes *note* off the desktop: `notify-send` closes it when interrupted.
