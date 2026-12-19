@@ -27,6 +27,7 @@ from 1, row first.
 | OSC 8                                                                     | `link`, `link=`, `View#on_link`                                                                                                  |
 | OSC 66                                                                    | `write_sized`                                                                                                                    |
 | kitty graphics, sixel, OSC 1337 `File`                                    | `Image`, `place_image` (also `relative_to:` another), `inline_image`, `write_image`                                              |
+| kitty image ids, numbers, placement ids, virtual placements               | `image_store`: `store`, `place`, `place_virtual`, `placement?`, `virtual?`, `remove`, `release`                                  |
 | glyph protocol (APC 25a1)                                                 | `Glyph`, `register_glyph`                                                                                                        |
 | OSC 2254                                                                  | `smooth_region` (also `id:`), `smooth_region?`, `SmoothRegion#kept_before`, `#kept_after`                                        |
 | kitty multiple cursors                                                    | `add_cursor`, `remove_cursor`, `clear_cursors`                                                                                   |
@@ -48,8 +49,7 @@ from 1, row first.
 - Control of right-to-left layout (mode 2501, BDSM).
 - Soft fonts (DECDLD): `register_glyph`. ReGIS and Tektronix drawing:
   `place_image`. Printing (MC): print `text`.
-- Kitty image ids, numbers, chunks and quotas: you hold the `Image` and the
-  `Placement`.
+- Kitty chunks and quotas: you hold the whole `Image`.
 - Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call
   it.
 - What only a byte stream needs: conformance levels (DECSCL), 8-bit controls and
