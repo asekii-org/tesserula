@@ -11,7 +11,7 @@ and right from 1.
 | DECERA   | `CSI Pt ; Pl ; Pb ; Pr $ z`                 | `erase_rect(rect)`                     |
 | DECSERA  | `CSI Pt ; Pl ; Pb ; Pr $ {`                 | `erase_rect(rect, selective: true)`    |
 | DECCRA   | `CSI Pts ; Pls ; Pbs ; Prs ; Pps ; Ptd ; Pld ; Ppd $ v` | `copy_rect(rect, x, y, from_page:, to_page:)` |
-| DECCARA  | `CSI Pt ; Pl ; Pb ; Pr ; Ps… $ r`           | `restyle(rect) { |style| … }`, `change_attributes(rect, set:, clear:)` |
+| DECCARA  | `CSI Pt ; Pl ; Pb ; Pr ; Ps… $ r`           | `restyle(rect) { … }`, `change_attributes(rect, set:, clear:)` |
 | DECRARA  | `CSI Pt ; Pl ; Pb ; Pr ; Ps… $ t`           | `reverse_attributes(rect, flip)`       |
 | DECSACE  | `CSI Ps * x`                                | `stream_attributes=`                   |
 
