@@ -48,7 +48,9 @@ from 1, row first. Each guide lists the sequences, their form and the call.
   (`Grid::Event::Input`, `Text`, `Paste`, `Press`, `Scroll`, …).
 - Drag and drop (OSC 72), activation tokens (OSC 5524) and theme changes:
   `Grid::Surface` has them.
-- Control of right-to-left layout (mode 2501, BDSM).
+- Right-to-left layout and its controls (mode 2501, BDSM, SCP): not supported.
+- kitty remote control (DCS `@kitty-cmd`): not read; programs cannot drive
+  the terminal.
 - ReGIS and Tektronix drawing: `place_image`. Printing (MC): print `text`.
 - Kitty chunks and quotas: you hold the whole `Image`.
 - Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call
