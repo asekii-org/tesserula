@@ -44,7 +44,9 @@ describe "captures" do
     t.cell(0, -34).fg.should eq 1
     t.cell(7, -34).attr.bold?.should be_true
     t.cell(17, -34).link.try(&.uri).should eq "https://x.y/1"
-    t.view_ref(-36).flags.prompt?.should be_true
+    t.scroll_view(36)
+    t.view_ref(0).flags.prompt?.should be_true
+    t.scroll_to_bottom
     t.placements.size.should eq 1
     {t.keyboard_flags.value, t.mode?(VT::Emulator::Mode::BracketedPaste), t.mode?(Tesserula::Terminal::Mode::CursorVisible)}.should eq({5, true, false})
   end
