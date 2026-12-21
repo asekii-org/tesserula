@@ -181,6 +181,19 @@ describe Tesserula::VT::Runner do
     runner.emulator.screen_pixels.should eq({1920, 1080})
   end
 
+  it "asks the user before a program sends files" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    options = Tesserula::VT::Emulator::Options.new(file_transfer: true)
+    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root), options)
+    asked = [] of String
+    surface.confirmer = ->(question : String, answer : Proc(Bool, Nil)) { asked << question; answer.call(true); true }
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e]5113;ac=send;id=t1\e\\")
+    asked.should eq ["A program wants to write files to this computer. Allow it?"]
+    sent.join.should contain "id=t1;st=T0s"
+  end
+
   it "follows its view to another region" do
     surface = Tesserula::Grid::Surface.new(20, 6)
     a = surface.root.add("a") { |w, h| {0, 0, w, h // 2} }

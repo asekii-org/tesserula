@@ -71,6 +71,7 @@ module Tesserula::VT
       @emulator.on_tmux { |ev| tmux_changed(ev) }
       # A file of another machine cannot be fetched here.
       @emulator.on_open_url { |request| !request.remote && @view.open_link(request.url) }
+      @emulator.file_transfer.try { |transfer| transfer.on_request { |request| ask_transfer(transfer, request) } }
       @emulator.on_resume do |pid, argv, cwd|
         if records = @resume
           argv ? records.report(pid, argv, cwd) : records.clear(pid)
@@ -438,6 +439,18 @@ module Tesserula::VT
     end
 
     # Sends file data to a program reading files while its input has room.
+    # Asks the user, through `Grid::Surface#confirm`, whether the program may
+    # send or fetch files; denied when no one can be asked.
+    private def ask_transfer(transfer : FileTransfer, request : FileTransfer::Request) : Nil
+      name = @program.pty.foreground_argv.try(&.first?).try { |arg| File.basename(arg) } || "A program"
+      what = request.access.write? ? "write files to" : "read files from"
+      asked = surface.confirm("#{name} wants to #{what} this computer. Allow it?") do |allowed|
+        transfer.answer(request.id, allowed)
+        watch_transfer
+      end
+      transfer.answer(request.id, false) unless asked
+    end
+
     private def watch_transfer : Nil
       return if @pump_timer
       return unless (transfer = @emulator.file_transfer) && transfer.pending?
