@@ -735,7 +735,7 @@ module Tesserula
                  in .on_demand? then Fenestra::LayerSurface::Keyboard::OnDemand
                  end
       Fenestra::LayerSurface.new(width, height, layer: layer, anchor: anchor,
-        exclusive_zone: dock.exclusive? ? thick : 0, margin: margin, keyboard: keyboard, namespace: "tesserula")
+        exclusive_zone: dock.exclusive? ? thick : 0, margin: margin, keyboard: keyboard, namespace: @app_id)
     end
 
     # Connects the embed's callbacks to the window.
