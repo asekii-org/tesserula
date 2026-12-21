@@ -10,7 +10,7 @@ class Tesserula::VT::Emulator
   # visibility and shape.
   #
   # With *state*, they recreate all a mirror of the program needs: the titles,
-  # the main screen and, when in use, the alternate screen above it, the
+  # the colors the program changed, the main screen and, when in use, the alternate screen above it, the
   # keyboard protocol flags, the modes that differ from their power-on values
   # and the margins.
   #
@@ -54,6 +54,7 @@ class Tesserula::VT::Emulator
     t = @terminal
     io << "\e]2;" << t.title.delete(&.control?) << "\e\\" unless t.title.empty?
     io << "\e]1;" << t.icon_title.delete(&.control?) << "\e\\" unless t.icon_title.empty?
+    capture_colors(io)
     replay(io, history, false, placements)
     capture_keyboard(io, @kitty_main.last)
     if t.alternate_screen?
@@ -69,6 +70,23 @@ class Tesserula::VT::Emulator
       io << (info.dec ? "\e[?" : "\e[") << info.number << (on ? 'h' : 'l')
     end
     capture_margins(io)
+  end
+
+  # Writes the colors the program changed: the palette and the named colors
+  # (OSC 21), and the special colors (OSC 5).
+  private def capture_colors(io : IO) : Nil
+    colors = @terminal.colors
+    changed = (0_u32...256_u32).compact_map { |i| colors.changed?(i).try { |rgb| {i.to_s, rgb} } }
+    NAMED_COLORS.each { |name, i| colors.changed?(i).try { |rgb| changed << {name, rgb} } }
+    unless changed.empty?
+      io << "\e]21"
+      changed.each { |(key, rgb)| io << ';' << key << '=' << "rgb:%02x/%02x/%02x" % rgb }
+      io << "\e\\"
+    end
+    SPECIAL_COLORS.times do |n|
+      rgb = colors.changed?(Palette::SPECIAL_BOLD + n) || next
+      io << "\e]5;" << n << ";rgb:%02x/%02x/%02x" % rgb << "\e\\"
+    end
   end
 
   private def capture_keyboard(io : IO, flags : KeyboardFlags) : Nil

@@ -71,7 +71,17 @@ copy.feed(emulator.capture(state: true))
 - `images: true` adds the images, placements and animations as kitty
   graphics, with a private key `K` for what kitty graphics cannot say
   (images kept by no id, their shape and layer).
+- `state: true` also carries the colors the program changed.
 - `Terminal#html` writes the screen as HTML.
+
+`save` writes all of it to a file, compressed and versioned; `load` puts it
+back, the terminal's size included, and raises `Emulator::SaveError` for
+anything else:
+
+```crystal
+File.open("session.tvt", "w") { |file| emulator.save(file) }
+File.open("session.tvt") { |file| emulator.load(file) }
+```
 
 ## What it reads
 

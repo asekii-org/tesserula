@@ -175,4 +175,51 @@ describe "captures" do
       t.capture.should_not contain "\e_G"
     end
   end
+
+  describe "colors" do
+    it "carries the colors the program changed with state" do
+      t = term(6, 2)
+      t.feed("\e]4;3;rgb:11/22/33\a\e]11;#102030\a\e]5;0;rgb:aa/bb/cc\a")
+      copy = term(6, 2)
+      copy.feed(t.capture(state: true))
+      copy.colors[3].should eq({0x11_u8, 0x22_u8, 0x33_u8})
+      copy.colors.background.should eq({0x10_u8, 0x20_u8, 0x30_u8})
+      copy.colors[Tesserula::Palette::SPECIAL_BOLD].should eq({0xaa_u8, 0xbb_u8, 0xcc_u8})
+      copy.colors.changed?(4_u32).should be_nil
+    end
+  end
+
+  describe "#save and #load" do
+    it "puts back the size, text, history, state and images" do
+      t = term(8, 3)
+      12.times { |i| t.feed("\e[3#{i % 8}mrow #{i}\r\n") }
+      t.feed("\e]2;saved\a\e[?2004h\e[>1u\e]4;1;rgb:01/02/03\a")
+      t.terminal.image_store.store(4, image)
+      t.terminal.image_store.place(4, 1, at: {1, 1})
+      io = IO::Memory.new
+      t.save(io)
+      copy = term(20, 6)
+      copy.feed("old text\e[?1049h")
+      copy.load(io.rewind)
+      {copy.cols, copy.rows}.should eq({8, 3})
+      copy.text.should eq t.text
+      copy.title.should eq "saved"
+      copy.mode?(VT::Emulator::Mode::BracketedPaste).should be_true
+      copy.mode?(Tesserula::Terminal::Mode::AltScreen).should be_false
+      copy.colors[1].should eq({1_u8, 2_u8, 3_u8})
+      placed(copy).should eq placed(t)
+      copy.capture(state: true, images: true).should eq t.capture(state: true, images: true)
+    end
+
+    it "refuses what it did not save" do
+      t = term
+      expect_raises(VT::Emulator::SaveError, "not a saved terminal") { t.load(IO::Memory.new("hello")) }
+      io = IO::Memory.new
+      t.save(io)
+      bytes = io.to_slice.dup
+      bytes[13] = 0xff_u8
+      expect_raises(VT::Emulator::SaveError, /newer/) { t.load(IO::Memory.new(bytes)) }
+      expect_raises(VT::Emulator::SaveError, /cut short/) { t.load(IO::Memory.new(io.to_slice[0, 25])) }
+    end
+  end
 end
