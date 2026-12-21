@@ -251,6 +251,40 @@ describe VT::Emulator do
       reply(t, "\e]5522;type=read:pw=#{b64(pw)};#{b64("text/plain")}\e\\").should contain b64("secret")
       reply(t, "\e]5522;type=read:pw=#{b64(pw)};#{b64("text/plain")}\e\\").should contain "EPERM"
     end
+
+    it "asks the host, which may allow a named password for good" do
+      t = term
+      t.terminal.on_event { |event| event.reply.call("hi".to_slice) if event.is_a?(E::ClipboardRead) }
+      asks = [] of VT::ClipboardAsk
+      t.emulator.on_clipboard_ask { |ask| asks << ask }
+      named = "\e]5522;type=read:name=#{b64("vim")}:pw=#{b64("p1")};#{b64("text/plain")}\e\\"
+      reply(t, named).should eq ""
+      asks.last.name.should eq "vim"
+      asks.last.mimes.should eq ["text/plain"]
+      asks.last.allow(always: true)
+      String.new(t.take_output).should contain b64("hi")
+      reply(t, named).should contain b64("hi")
+      asks.size.should eq 1
+      # Another password, or one without a name, asks again.
+      reply(t, "\e]5522;type=read:name=#{b64("vim")}:pw=#{b64("p2")};#{b64("text/plain")}\e\\")
+      reply(t, "\e]5522;type=read:pw=#{b64("p1")};#{b64("text/plain")}\e\\")
+      asks.size.should eq 3
+      asks[2].name.should be_nil
+      asks[2].allow(always: true)
+      asks[1].deny
+      asks[1].allow
+      String.new(t.take_output).should eq "\e]5522;type=read:status=OK\e\\" \
+                                          "\e]5522;type=read:status=DATA:mime=#{b64("text/plain")};#{b64("hi")}\e\\" \
+                                          "\e]5522;type=read:status=DONE\e\\" \
+                                          "\e]5522;type=read:status=EPERM\e\\"
+      reply(t, "\e]5522;type=read:pw=#{b64("p1")};#{b64("text/plain")}\e\\").should eq ""
+      t.feed("\ec")
+      reply(t, named).should eq ""
+    end
+
+    it "refuses reads nobody allows" do
+      reply(term, "\e]5522;type=read;#{b64("text/plain")}\e\\").should eq "\e]5522;type=read:status=EPERM\e\\"
+    end
   end
 
   describe "screen" do

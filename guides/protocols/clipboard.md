@@ -29,7 +29,15 @@ end
   `Event::ClipboardTypes`, the last two with a `reply` proc. A `View` acts on
   them with the surface's clipboard; see [The host](../host.md).
 - `copy(image)` puts an `Image`'s frame on the clipboard as PNG.
-- `tesserula/vt` answers reads only with its `Options#read_clipboard`, or, for
-  OSC 5522, the password of a paste event (mode 5522).
+- `tesserula/vt` answers reads with its `Options#read_clipboard`, or, for OSC
+  5522, the password of a paste event (mode 5522). Other reads go to
+  `on_clipboard_ask`, refused without it; `allow(always: true)` lets later
+  reads with the same `name` and `pw` through until a reset:
+
+```crystal
+emulator.on_clipboard_ask do |ask|
+  ask.name == "vim" ? ask.allow(always: true) : ask.deny
+end
+```
 
 Back to [Protocols](../protocols.md).
