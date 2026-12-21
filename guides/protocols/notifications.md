@@ -20,7 +20,7 @@ note.close
   have no sequence.
 - OSC 99 `u` is 0 `Low`, 1 `Normal`, 2 `Critical`; `o` is `always`,
   `unfocused` or `invisible` (`Occasion::Hidden`). Title and body parts sent in
-  chunks (`d=0`) are joined by `tesserula-vt`.
+  chunks (`d=0`) are joined by `tesserula/vt`.
 - OSC 9 with a number first is a ConEmu command, not a notification: see
   [Program status](program_status.md) and [Working
   directory](working_directory.md).

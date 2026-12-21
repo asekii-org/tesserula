@@ -29,7 +29,7 @@ end
   `Event::ClipboardTypes`, the last two with a `reply` proc. A `View` acts on
   them with the surface's clipboard; see [The host](../host.md).
 - `copy(image)` puts an `Image`'s frame on the clipboard as PNG.
-- `tesserula-vt` answers reads only with its `Options#read_clipboard`, or, for
+- `tesserula/vt` answers reads only with its `Options#read_clipboard`, or, for
   OSC 5522, the password of a paste event (mode 5522).
 
 Back to [Protocols](../protocols.md).

@@ -39,10 +39,10 @@ term.restore_modes(:autowrap)
 - `save_modes` without arguments saves every mode except `AltScreen`.
   `restore_modes` leaves alone any mode that was never saved.
 - `Newline` is on by default, so `"\n"` returns to column 0. A terminal is the
-  other way round, because there the PTY adds the return. `tesserula-vt` turns
+  other way round, because there the PTY adds the return. `tesserula/vt` turns
   it off, and it reads LNM (20) as a mode of its own.
 - Mouse, keyboard, paste and focus modes belong to the program that reads the
-  input, so they are not here. `tesserula-vt` keeps them in its own
+  input, so they are not here. `tesserula/vt` keeps them in its own
   `Emulator::Mode`.
 
 Back to [Protocols](../protocols.md).

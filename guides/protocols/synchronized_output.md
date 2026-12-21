@@ -25,7 +25,7 @@ term.end_update
   block ends.
 - `begin_update` and `end_update` are for changes that do not fit in one block.
   Every `begin_update` needs its `end_update`, so `update` is safer.
-- `tesserula-vt` ends an update that a program holds for longer than 1 second.
+- `tesserula/vt` ends an update that a program holds for longer than 1 second.
   Nothing here does that, so an update left open holds back the screen
   forever.
 

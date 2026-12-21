@@ -19,7 +19,7 @@ term.pointer_shape = nil # the default one
 ```
 
 - Shapes are `Tesserula::PointerShape`, named as CSS names them (`#css`).
-  `tesserula-vt` also takes older X cursor names (`left_ptr`, `hand2`, …).
+  `tesserula/vt` also takes older X cursor names (`left_ptr`, `hand2`, …).
 - The main and the alternate screen have their own shape; the last 16 pushed are
   kept.
 - It emits `Event::PointerChanged`; a `View` sets the pointer. See [The

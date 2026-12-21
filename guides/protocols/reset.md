@@ -21,7 +21,7 @@ term.reset      # as new
   these modes: `Insert`, `Origin` and `LeftRightMargins` go off,
   `CursorVisible` and `Autowrap` go on.
 - `soft_reset` turns wrapping on, where DEC's DECSTR turns it off.
-- After `reset`, `Mode::Newline` is on. `tesserula-vt` turns it off again and
+- After `reset`, `Mode::Newline` is on. `tesserula/vt` turns it off again and
   resets its own state, such as keyboard and mouse modes.
 
 Back to [Protocols](../protocols.md).

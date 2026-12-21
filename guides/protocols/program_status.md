@@ -20,13 +20,13 @@ term.clear_status
 - States are `Idle`, `Working`, `Done`, `Blocked` and `Error`; kinds of
   `Blocked` are `Permission`, `Question` and `Auth`. Progress is 0-100.
 - OSC 9;4 states: 0 clears, 1 working with progress, 2 error, 3 working without
-  progress, 4 blocked. After the first OSC 7501, `tesserula-vt` ignores OSC 9;4
+  progress, 4 blocked. After the first OSC 7501, `tesserula/vt` ignores OSC 9;4
   until a reset.
 - OSC 7501 ids are up to 8 names joined by `/`; clearing an id clears those
   below it. Title and message come base64-encoded.
 - Each change emits `Event::StatusChanged`, with nil for a cleared status. Your
   app acts on it; see [The host](../host.md).
-- `tesserula-vt` drops unfinished statuses at a new prompt and when the program
+- `tesserula/vt` drops unfinished statuses at a new prompt and when the program
   exits, and finished ones on `Emulator#dismiss_statuses`.
 
 Back to [Protocols](../protocols.md).

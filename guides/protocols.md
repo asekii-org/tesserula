@@ -55,10 +55,10 @@ from 1, row first. Each guide lists the sequences, their form and the call.
   it.
 - What only a byte stream needs: conformance levels (DECSCL), 8-bit controls and
   GR character sets, VT52 mode, user-defined keys (DECUDK), checksums, tmux
-  control mode and file transfer (OSC 5113, which `tesserula-vt` handles).
+  control mode and file transfer (OSC 5113, which `tesserula/vt` handles).
 
-The `tesserula-vt` shard reads the escape sequences of a program and makes these
-calls.
+`Tesserula::VT` reads the escape sequences of a program and makes these calls;
+see [Escape sequences](vt.md).
 
 ## Differences from a terminal
 

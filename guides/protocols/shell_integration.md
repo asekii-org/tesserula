@@ -31,7 +31,7 @@ term.cell(0, 0).mark     # => LineMark::Prompt
   them; see [The host](../host.md).
 - A command that failed marks its prompt so (`LineMark::Failed`).
 - OSC 133 B (end of the prompt) needs no call.
-- Clicks in the prompt (`click_events=`) are `tesserula-vt`'s
+- Clicks in the prompt (`click_events=`) are `tesserula/vt`'s
   (`Emulator#click_prompt`).
 
 Back to [Protocols](../protocols.md).

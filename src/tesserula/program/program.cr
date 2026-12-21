@@ -7,7 +7,7 @@ module Tesserula
   #
   # What the program writes is handed on as it is, to write to the terminal
   # yourself: plain text as below, or through something that reads the escape
-  # sequences of `TERM`, such as the `tesserula-vt` shard.
+  # sequences of `TERM`, such as `Tesserula::VT::Runner`.
   #
   # ```
   # program = Tesserula::Program.new(view)

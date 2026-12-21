@@ -1,0 +1,75 @@
+# Escape sequences
+
+`Tesserula::VT` reads the escape sequences of xterm, DEC and kitty and turns
+them into calls of a `Terminal`. The program gets its keyboard, mouse, pastes
+and reports as the bytes it expects.
+
+| Require               | Gives                                                           |
+|-----------------------|-----------------------------------------------------------------|
+| `tesserula/vt`        | `VT::Emulator`: bytes in, terminal calls and replies out        |
+| `tesserula/vt/runner` | `VT::Runner`: an emulator and a `Program` on a `Terminal::View` |
+
+## A shell in a window
+
+```crystal
+require "tesserula/window"
+require "tesserula/vt/runner"
+
+surface = Tesserula::Grid::Surface.new(100, 30)
+view = Tesserula::Terminal::View.new(surface.root)
+window = Tesserula::Window.new(surface, title: "shell", cells: {100, 30})
+window.serve(view)
+
+runner = Tesserula::VT::Runner.new(view)
+runner.program.on_exit { window.close }
+runner.start # or runner.start(["htop"])
+
+surface.root.focus
+window.run
+```
+
+- `start` runs the user's shell without *argv*, with `TERM=xterm-256color`.
+- `close` stops the program.
+
+`crystal run examples/shell.cr -- htop` shows it.
+
+## Without a window
+
+An `Emulator` needs no screen and no program:
+
+```crystal
+require "tesserula/vt"
+
+term = Tesserula::Terminal.new(80, 24)
+emulator = Tesserula::VT::Emulator.new(term)
+emulator.feed("\e[1mhello\r\n\e[6n")
+term.row_text(0)                 # => "hello"
+String.new(emulator.take_output) # => "\e[2;1R"
+```
+
+- `feed` takes bytes; `take_output` or `on_output` gives the replies.
+- `Emulator::Options` turns on reading the clipboard or the title, file
+  transfer and opening URLs; all are off by default.
+- What a program wants that is not the terminal's goes to callbacks of the
+  emulator: `on_drag`, `on_tmux`, `on_activation`, `on_resume`,
+  `on_signal_key`.
+
+## What it reads
+
+- VT100 to VT500: cursor, editing, margins, tabs, character sets, modes,
+  reports, rectangles, pages, the status line and VT52
+- xterm: SGR with colors and underline styles, mouse tracking and encodings,
+  bracketed paste, focus, titles, window operations, color queries, XTGETTCAP,
+  XTVERSION, XTPUSHSGR, modifyOtherKeys
+- kitty: keyboard, graphics with animation and unicode placeholders, file
+  transfer, clipboard, pointer shapes, sized text, multiple cursors, color
+  schemes
+- Sixel and iTerm2 images; the glyph protocol
+- Hyperlinks (OSC 8), shell integration (OSC 7, 133, 633), systemd contexts
+  (OSC 3008), notifications and progress (OSC 9, 777), clipboard (OSC 52), the
+  app id (OSC 176)
+- Synchronized output (2026), smooth scrolling regions (2254), drag and drop
+  (OSC 72), activation tokens (5524), opening URLs (5525), program status
+  (7501), program resume (OSC 7577), tmux control mode
+
+[Protocols](protocols.md) lists the call each sequence becomes.

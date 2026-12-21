@@ -28,7 +28,7 @@ term.pop_title(title: true, icon: false)
 - The stack holds the last 10 entries. `pop_title` on an empty stack does
   nothing, and it restores only what the entry saved and the arguments ask
   for.
-- Hex and Latin-1 titles (XTSMTITLE, XTRMTITLE) are decoded by `tesserula-vt`.
+- Hex and Latin-1 titles (XTSMTITLE, XTRMTITLE) are decoded by `tesserula/vt`.
   Here titles are `String`s.
 
 Back to [Protocols](../protocols.md).
