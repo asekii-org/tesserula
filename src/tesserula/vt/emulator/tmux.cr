@@ -22,7 +22,7 @@ class Tesserula::VT::Emulator
 
   # Calls *block* when tmux starts or ends control mode, or its windows,
   # panes or pane screens change. While it runs, the terminal shows nothing
-  # of it: show the panes of `#tmux`.
+  # of it: show the panes of `#tmux`, as `Runner` does.
   def on_tmux(&block : TmuxEvent ->) : Nil
     @tmux_handler = block
   end

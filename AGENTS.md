@@ -64,8 +64,8 @@ term.row_text(0) # => "ok"
 | `src/tesserula/vt/emulator/` | a file per topic; `dispatch.cr` holds the CSI and ESC tables  |
 
 `term/` must not require `grid/` or `render/`; only `term/view.cr` does.
-`vt/` requires only `term/`; only `vt/runner.cr` requires the grid and
-`program/`.
+`vt/` requires only `term/`; only `vt/runner.cr` and `vt/runner/` require
+the grid and `program/`.
 
 ### Rules
 

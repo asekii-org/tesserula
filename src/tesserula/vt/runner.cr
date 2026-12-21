@@ -1,6 +1,7 @@
 require "../../tesserula"
 require "../program"
 require "../vt"
+require "./runner/tmux_panes"
 
 module Tesserula::VT
   # Runs a program in a `Terminal::View`: what the program writes is read as
@@ -35,6 +36,9 @@ module Tesserula::VT
     # (OSC 7577), nil when the runner takes no reports. Set it before
     # `#start`: the program then gets `OSC7577_TOKEN` to sign them with.
     property resume : Resume::Records?
+    # Returns the panes of the tmux control mode session running in the
+    # program, shown over the view; nil when none runs.
+    getter tmux_panes : TmuxPanes?
 
     # The buttons whose press went to the program, a bit each.
     @reported = 0
@@ -56,6 +60,7 @@ module Tesserula::VT
       @emulator.on_signal_key { |byte| @program.pty.signal_for_key(byte) }
       @emulator.on_drag { |ev| dragged(ev) }
       @emulator.on_activation { |id| activate(id) }
+      @emulator.on_tmux { |ev| tmux_changed(ev) }
       # A file of another machine cannot be fetched here.
       @emulator.on_open_url { |request| !request.remote && @view.open_link(request.url) }
       @emulator.on_resume do |pid, argv, cwd|
@@ -74,6 +79,7 @@ module Tesserula::VT
         @pump_timer.try(&.cancel)
         @pump_timer = nil
         @emulator.file_transfer.try(&.close)
+        end_tmux
       end
       listen
     end
@@ -106,6 +112,7 @@ module Tesserula::VT
       @emulator.file_transfer.try(&.close)
       @drop = nil
       @drag_from = nil
+      end_tmux
       @on_theme.try { |block| surface.off_theme(block) }
       @on_theme = nil
     end
@@ -322,6 +329,29 @@ module Tesserula::VT
       @hold_timer.try(&.cancel)
       @hold_timer = nil
       @emulator.feed("\e[?2026l")
+    end
+
+    # Shows the panes of tmux control mode while it runs.
+    private def tmux_changed(ev : TmuxEvent) : Nil
+      return if @closed
+      case ev
+      in .started?
+        return unless session = @emulator.tmux
+        panes = @tmux_panes = TmuxPanes.new(@view, session)
+        panes.focus if @view.region.focused?
+      in .changed?
+        @tmux_panes.try(&.update)
+      in .ended?
+        end_tmux
+      end
+    end
+
+    private def end_tmux : Nil
+      return unless panes = @tmux_panes
+      @tmux_panes = nil
+      focused = panes.region.focused? || panes.shown.any? { |id| panes.view?(id).try(&.region.focused?) }
+      panes.close
+      @view.region.focus if focused
     end
 
     # Asks the window for the XDG activation token the program wants.

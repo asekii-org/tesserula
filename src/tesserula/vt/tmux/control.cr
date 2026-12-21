@@ -3,8 +3,9 @@ module Tesserula::VT::Tmux
   # notification line or command reply.
   module Notification
     # The reply to a command: its output *lines*; *ok* is false when the
-    # command failed (`%error`).
-    record Reply, ok : Bool, lines : Array(String)
+    # command failed (`%error`). *client* is false for a command this
+    # client did not send, such as those on tmux's command line.
+    record Reply, ok : Bool, lines : Array(String), client : Bool = true
 
     # Pane *pane* wrote *data* (`%output`, `%extended-output`).
     record Output, pane : Int32, data : Bytes
@@ -66,6 +67,8 @@ module Tesserula::VT::Tmux
     @overflow = false
     # The lines of the reply being read; nil outside `%begin`…`%end`.
     @reply : Array(String)? = nil
+    # Whether this client sent the command of the reply being read.
+    @reply_client = true
 
     # Reads *data*, yielding each notification it completes.
     def feed(data : Bytes, & : Notification::Any ->) : Nil
@@ -98,7 +101,7 @@ module Tesserula::VT::Tmux
       if reply = @reply
         if prefix?(line, "%end ") || prefix?(line, "%error ")
           @reply = nil
-          return Notification::Reply.new(line[1] == 'e'.ord && line[2] == 'n'.ord, reply)
+          return Notification::Reply.new(line[1] == 'e'.ord && line[2] == 'n'.ord, reply, @reply_client)
         end
         reply << String.new(line)
         return
@@ -108,6 +111,7 @@ module Tesserula::VT::Tmux
       text = String.new(line)
       if text.starts_with?("%begin ")
         @reply = [] of String
+        @reply_client = (text.split(' ')[3]?.try(&.to_i?) || 1).bit(0) == 1
         return
       end
       name, _, rest = text.partition(' ')

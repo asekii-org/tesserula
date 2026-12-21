@@ -71,7 +71,8 @@ module Tesserula::VT
       end
       @dark = dark?
       @terminal.set_mode(:newline, false)
-      @terminal.on(Terminal::Event::Resized) do
+      @terminal.on(Terminal::Event::Resized) do |ev|
+        @tmux.try(&.resize(ev.cols, ev.rows))
         size_report if @modes[Mode::InBandResize]
         flush
       end

@@ -49,12 +49,42 @@ describe "tmux control mode" do
     String.new(t.take_output).should eq "send-keys -H -t %4 1b 5b 31 3b 31 52\n"
   end
 
+  it "skips the replies to commands tmux started with" do
+    t = term(80, 24)
+    t.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n%begin 1 2 0\n%end 1 2 0\n")
+    session = t.tmux.not_nil!
+    t.feed("%begin 2 3 1\n%end 2 3 1\n")
+    t.feed("%begin 3 4 1\n@1 1 0 #{layout("80x24,0,0,1")} sh\n%end 3 4 1\n")
+    session.windows.map(&.panes).should eq [[1]]
+  end
+
+  it "tells tmux the terminal's new size" do
+    t = term(80, 24)
+    t.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n")
+    t.take_output
+    t.resize(60, 20)
+    String.new(t.take_output).should contain "refresh-client -C 60,20\n"
+  end
+
   it "sends keys to a pane as hex" do
     t = term(80, 24)
     t.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n")
     t.take_output
     t.emulator.tmux.not_nil!.send_keys(3, "a\r".to_slice)
     String.new(t.take_output).should eq "send-keys -H -t %3 61 0d\n"
+  end
+
+  it "parses the JSON layouts of tmux 3.8" do
+    text = %({"V":2,"L":{"t":"h","w":125,"h":35,"x":0,"y":0,"c":[{"t":"p","w":63,"h":35,"x":0,"y":0,"l":0,"i":0,"I":"%0"},) +
+           %({"t":"v","w":61,"h":35,"x":64,"y":0,"c":[{"t":"p","w":61,"h":17,"x":64,"y":0,"I":"%1"},) +
+           %({"t":"p","w":61,"h":17,"x":64,"y":18,"a":true,"I":"%2"}]}]}})
+    layout = VT::Tmux::Layout.parse?(text).not_nil!
+    layout.horizontal?.should be_true
+    layout.panes.should eq [0, 1, 2]
+    layout.children[1].horizontal?.should be_false
+    layout.children[1].children[1].y.should eq 18
+    VT::Tmux::Layout.parse?(%({"V":2,"L":{"t":"p"}})).should be_nil
+    VT::Tmux::Layout.parse?("{not json").should be_nil
   end
 
   it "parses and checks layouts" do

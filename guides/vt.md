@@ -30,6 +30,9 @@ window.run
 
 - `start` runs the user's shell without *argv*, with `TERM=xterm-256color`.
 - `close` stops the program.
+- tmux in control mode (`tmux -CC`) shows its panes over the view, laid out
+  as tmux lays out the window; keys go to the pane with the focus, a click
+  focuses a pane. `tmux_panes` returns them while tmux runs.
 
 `crystal run examples/shell.cr -- htop` shows it.
 
