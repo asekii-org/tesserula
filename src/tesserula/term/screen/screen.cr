@@ -778,7 +778,7 @@ module Tesserula
       end
 
       # Blanks row *y* and clears its flags.
-      private def clear_row(y : Int32) : Nil
+      def clear_row(y : Int32) : Nil
         erase(y, 0, cols)
         r = ref(y)
         r.page.set_flags(r.row, RowFlags::Dirty)

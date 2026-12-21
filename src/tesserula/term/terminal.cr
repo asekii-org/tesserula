@@ -181,6 +181,7 @@ module Tesserula
       rows = Math.max(rows, 1)
       return if cols == self.cols && rows == @height
       @height = rows
+      blank_prompt
       fit_screens(cols)
       damage
       emit Event::Resized.new(cols, rows)

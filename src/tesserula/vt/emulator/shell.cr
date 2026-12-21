@@ -5,8 +5,12 @@ class Tesserula::VT::Emulator
   # How the shell takes clicks in its prompt (OSC 133 A `click_events`):
   # 0 not at all, 1 with absolute rows, 2 with rows from the prompt's top.
   @click_events = 0
+  # Whether the shell moves its cursor with `CSI 1 u` and `CSI 1;1 u` rather
+  # than arrow keys (OSC 133 A `special_key=1`).
+  @special_keys = false
 
-  # OSC 133: `A` starts a prompt (`k=s` a secondary one), `P` marks one more
+  # OSC 133: `A` starts a prompt (`k=s` a secondary one; `click_events`,
+  # `special_key=1` and `redraw=0` say what the shell does), `P` marks one more
   # prompt line, `B` ends the prompt, `C` starts the output (with the command
   # line as `cmdline_url=`, %-escaped UTF-8, or as `cmdline=`, quoted as
   # printf %q quotes, which runs to the end), `D;code` ends the command.
@@ -19,6 +23,8 @@ class Tesserula::VT::Emulator
         @terminal.mark_prompt(continuation: true)
       else
         prompt_started(options.find(&.starts_with?("click_events=")).try(&.lchop("click_events=").to_i?) || 0)
+        @special_keys = options.includes?("special_key=1")
+        @terminal.redraws_prompt = !options.includes?("redraw=0")
       end
     when "P"
       if options.any?(&.in?("k=s", "k=c"))
@@ -66,7 +72,10 @@ class Tesserula::VT::Emulator
   private def osc_vscode(arg : String) : Nil
     kind, _, rest = arg.partition(';')
     case kind
-    when "A" then prompt_started(0)
+    when "A"
+      prompt_started(0)
+      @special_keys = false
+      @terminal.redraws_prompt = false
     when "C" then @terminal.mark_output(@said_command_line)
     when "D" then @terminal.mark_command_finished(rest.partition(';')[0].to_i?)
     when "E" then @said_command_line = vscode_unescape(rest.partition(';')[0])
@@ -76,16 +85,63 @@ class Tesserula::VT::Emulator
     end
   end
 
-  # Sends a left click at column *x*, row *y* of the screen to a shell that
-  # asked for clicks in its prompt (OSC 133 A `click_events`), when the cursor
-  # is at a prompt on the main screen at or above *y*; returns whether it did.
+  # Moves the cursor of a shell's prompt to column *x*, row *y* of the
+  # screen, when the cursor is at a prompt on the main screen at or above *y*:
+  # sends a left click to a shell that asked for clicks (OSC 133 A
+  # `click_events`), else as many arrow keys as it takes. Returns whether it
+  # sent anything.
   def click_prompt(x : Int32, y : Int32) : Bool
-    return false if @click_events == 0 || @terminal.alternate_screen? || !@terminal.cursor_visible?
+    return false if @terminal.alternate_screen? || !@terminal.cursor_visible?
     return false unless 0 <= x < @terminal.cols && 0 <= y < @terminal.rows
     return false unless top = prompt_top
     return false if y < top
+    return move_in_prompt(x, y) if @click_events == 0
     row = @click_events == 2 ? y - top : y
     csi_reply { |io| io << "<0;" << x + 1 << ';' << row + 1 << 'M' }
+    flush
+    true
+  end
+
+  # Sends the arrow keys (or the special keys of OSC 133 A `special_key=1`)
+  # that move the cursor to *x*, *y*: one per character, line break and blank
+  # line between, as kitty counts them.
+  private def move_in_prompt(x : Int32, y : Int32) : Bool
+    cx, cy = @terminal.cursor
+    left = {y, x} < {cy, cx}
+    x0, y0, x1, y1 = left ? {x, y, cx, cy} : {cx, cy, x, y}
+    count = 0
+    (y0..y1).each do |row|
+      col = row == y0 ? x0 : 0
+      limit = row == y1 ? x1 : @terminal.cols
+      found = false
+      while col < limit
+        cell = @terminal.cell(col, row)
+        if cell.rune == 0
+          # Blanks before the text (fish) and between it and a right prompt
+          # (zsh) do not count.
+          col += 1
+          next unless found
+          count += 1
+          break
+        end
+        found = true
+        col += if m = cell.multicell
+                 Math.max(m.cols - m.dx, 1)
+               else
+                 cell.attr.wide? ? 2 : 1
+               end
+        count += 1
+      end
+      count += 1 unless found
+    end
+    return false if count == 0
+    count.times do
+      if @special_keys
+        type((left ? "\e[1;1u" : "\e[1u").to_slice)
+      else
+        key(KeyEvent.new(left ? Key::Left : Key::Right))
+      end
+    end
     flush
     true
   end
@@ -101,6 +157,8 @@ class Tesserula::VT::Emulator
 
   private def reset_shell : Nil
     @click_events = 0
+    @special_keys = false
+    @terminal.redraws_prompt = false
     @said_command_line = nil
   end
 

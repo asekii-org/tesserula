@@ -11,6 +11,7 @@ end. The calls are methods of `Terminal`.
 | OSC 633 E                | `OSC 633 ; E ; COMMAND LINE ST`            | the command line of the next `mark_output` |
 | OSC 133 D, OSC 633 D     | `OSC 133 ; D ; 0 ST`                       | `mark_command_finished(exit_code)`        |
 | OSC 1337 SetMark         | `OSC 1337 ; SetMark ST`                    | `set_mark`                                |
+| OSC 133 A `redraw=0`     | `OSC 133 ; A ; redraw=0 ST`                | `redraws_prompt = false`                  |
 
 ```crystal
 term.mark_prompt
@@ -31,7 +32,11 @@ term.cell(0, 0).mark     # => LineMark::Prompt
   them; see [The host](../host.md).
 - A command that failed marks its prompt so (`LineMark::Failed`).
 - OSC 133 B (end of the prompt) needs no call.
-- Clicks in the prompt (`click_events=`) are `tesserula/vt`'s
-  (`Emulator#click_prompt`).
+- A shell draws its prompt again after a resize unless it says `redraw=0`;
+  with `redraws_prompt?`, `resize` blanks the prompt the cursor is in instead of
+  rewrapping it.
+- Clicks in the prompt are `tesserula/vt`'s (`Emulator#click_prompt`): a left
+  click for a shell that takes them (`click_events=`), else arrow keys, or
+  `CSI 1 u` and `CSI 1;1 u` for one that asks with `special_key=1`.
 
 Back to [Protocols](../protocols.md).
