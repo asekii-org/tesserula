@@ -621,6 +621,28 @@ describe Terminal::View do
     shown.color(2, 0).should eq GREEN
   end
 
+  it "blinks text unless told not to, and flashes when asked" do
+    shown = Shown.new(4, 1)
+    term = shown.term
+    term.cursor_visible = false
+    term.write("█", Terminal::Pen.new(blink: true))
+    shown.show
+    shown.color(0, 0).should eq WHITE
+    shown.surface.run_timers(Tesserula.now_ms + 1000)
+    shown.show
+    shown.color(0, 0).should eq BLACK
+    shown.view.blink = false
+    shown.view.blink?.should be_false
+    shown.show
+    shown.color(0, 0).should eq WHITE
+    shown.surface.run_timers(Tesserula.now_ms + 2000)
+    shown.show
+    shown.color(0, 0).should eq WHITE
+    shown.view.flash
+    shown.show
+    shown.color(2, 0).should eq WHITE
+  end
+
   it "gives a dynamic cursor the colors of the text under it" do
     shown = Shown.new(6, 2)
     term = shown.term

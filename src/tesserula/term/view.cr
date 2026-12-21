@@ -67,6 +67,8 @@ module Tesserula
       # Returns whether the bell flashes the view for a moment: in
       # `Colors#visual_bell` when the terminal has one, else in reverse video.
       property? visual_bell = false
+      # Returns whether text with SGR 5 blinks, as by default.
+      getter? blink = true
 
       # Style ids by the terminal's styles, for the surface's `@styles`
       # generation.
@@ -183,6 +185,18 @@ module Tesserula
       # ```
       def on_link(&block : Link ->) : Nil
         @link_handlers << ->(link : Link) { block.call(link); nil }
+      end
+
+      # Sets whether text with SGR 5 blinks; off, it shows steadily.
+      def blink=(blink : Bool) : Bool
+        @blink = blink
+        unless blink
+          @blink_timer.try &.cancel
+          @blink_timer = nil
+          @blink_off = false
+        end
+        redraw
+        blink
       end
 
       # Calls *block* with the region's size in cells whenever it changes,
@@ -359,7 +373,8 @@ module Tesserula
                                  end
       end
 
-      private def flash : Nil
+      # Flashes the view for a moment, as the bell does with `#visual_bell?`.
+      def flash : Nil
         @flashing = true
         redraw
         @flash_timer.try &.cancel
@@ -653,7 +668,7 @@ module Tesserula
             end
             fg = Color.rgb(Palette.ensure_contrast(rgb(theme.rgba(fg)), rgb(theme.rgba(bg)), theme.minimum_contrast))
           end
-          start_blink if attr.blink?
+          start_blink if attr.blink? && @blink
           @region.surface.styles.intern(Grid::Style.new(fg, bg, bold: attr.bold?, faint: attr.faint?,
             italic: attr.italic?, underline: attr.underline_style, struck: attr.struck?, reverse: attr.reverse?,
             invisible: attr.invisible? || (@blink_off && attr.blink?), underline_color: ul, overline: style.overline))

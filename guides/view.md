@@ -133,6 +133,8 @@ surface.theme = Tesserula::Grid::Theme.new(
   foreground: "#c8c8d0", background: "#16161c", cursor: "orange",
   opacity: 0.9, cursor_shape: :bar, cursor_blink: true, minimum_contrast: 3.0)
 view.visual_bell = true
+view.blink = false        # SGR 5 text shows steadily
+view.flash                # flashes as the bell does
 ```
 
 The font belongs to the window or embed:
