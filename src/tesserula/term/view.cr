@@ -118,6 +118,7 @@ module Tesserula
         @region.idle_cursor = true
         @region.glyphs = @terminal.glyphs
         @region.pointer = @terminal.pointer_shape || PointerShape::Text
+        @region.input_method = @terminal.input_method?
         show_pointer_colors
         surface = @region.surface
         @terminal.notify = -> { surface.invalidate }
@@ -286,6 +287,7 @@ module Tesserula
           known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
           types.call([] of String) unless known
         when Event::PointerChanged then @region.pointer = event.shape || PointerShape::Text
+        when Event::InputMethod    then @region.input_method = event.on
         when Event::StatusChanged  then redraw if event.id.empty?
         when Event::Badge, Event::UserVar, Event::WorkingDirectory
           redraw if event.is_a?(Event::Badge) || !@terminal.badge.empty?

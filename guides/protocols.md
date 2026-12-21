@@ -16,7 +16,7 @@ from 1, row first. Each guide lists the sequences, their form and the call.
 | [Rectangles](protocols/rectangles.md)                    | DECFRA, DECERA, DECSERA, DECCRA, DECCARA, DECRARA, DECSACE    |
 | [Line size](protocols/line_size.md)                      | DECDWL, DECDHL, DECSWL, DECALN                                |
 | [Character sets](protocols/charsets.md)                  | SCS, SO, SI, LS2, LS3, LS1R, LS2R, LS3R, SS2, SS3, DECCIR, DECRSPS |
-| [Modes](protocols/modes.md)                              | SM, RM, DECSET, DECRST, XTSAVE, XTRESTORE                     |
+| [Modes](protocols/modes.md)                              | SM, RM, DECSET, DECRST, XTSAVE, XTRESTORE, ?737769, ?8441     |
 | [Alternate screen](protocols/alternate_screen.md)        | modes 1049, 47, 1047, 1048                                    |
 | [Pages and status line](protocols/pages.md)              | NP, PP, PPA, PPR, PPB, DECSSDT, DECSASD                       |
 | [Synchronized output](protocols/synchronized_output.md)  | mode 2026, `DCS = 1 s`, `DCS = 2 s`                           |

@@ -221,6 +221,12 @@ module Tesserula::Grid
       padding
     end
 
+    # Returns whether keys go through the input method: the focused region's
+    # `Region#input_method?`, true without one.
+    def input_method? : Bool
+      @surface.synchronize { @surface.focused.try(&.input_method?) != false }
+    end
+
     # Returns the pixel rectangle of the cursor, for placing an input
     # method's window; nil when no region shows one.
     def cursor_rect : Rect?

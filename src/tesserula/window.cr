@@ -295,6 +295,8 @@ module Tesserula
     @pointer_colors : Grid::PointerColors? = nil
     @suspended = false
     @tiled = false
+    # Whether the input method is on, as last told the compositor.
+    @text_input = true
     # The minimum size or dock thickness last asked for, in logical pixels.
     @extent = {0, 0}
 
@@ -400,7 +402,7 @@ module Tesserula
       hook(embed)
       @surface.synchronize { @surface.detachable = Grid::Detach::Popup | Grid::Detach::Subsurface }
       add_actions
-      @native.text_input = true
+      @native.text_input = @text_input = true
       embed.resize(@native.pixel_width, @native.pixel_height, @native.scale)
       fit_extent(embed)
       until @closed.get || @native.should_close?
@@ -415,6 +417,8 @@ module Tesserula
         else
           embed.update
           place_text_cursor(embed)
+          input_method = embed.input_method?
+          @native.text_input = @text_input = input_method unless input_method == @text_input
         end
         break if @closed.get || @native.should_close?
         @native.wait_events(wait(embed))

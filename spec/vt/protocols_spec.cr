@@ -288,6 +288,21 @@ describe VT::Emulator do
   end
 
   describe "screen" do
+    it "turns the input method off and on (modes 737769 and 8441)" do
+      t = term
+      events = [] of Bool
+      t.terminal.on(Tesserula::Terminal::Event::InputMethod) { |ev| events << ev.on }
+      reply(t, "\e[?737769$p").should eq "\e[?737769;1$y"
+      t.feed("\e[?737769l")
+      t.terminal.input_method?.should be_false
+      reply(t, "\e[?8441$p").should eq "\e[?8441;2$y"
+      t.feed("\e[?8441h")
+      t.terminal.input_method?.should be_true
+      t.feed("\e[?737769l\ec")
+      t.terminal.input_method?.should be_true
+      events.should eq [false, true, false, true]
+    end
+
     it "scrolls history back onto the screen (CSI + T)" do
       t = term(5, 2, history: 10)
       t.feed("a\r\nb\r\nc")

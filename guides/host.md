@@ -12,7 +12,7 @@ term.on_event { |ev| p ev } # all of them
 
 | Asked with                                           | Acted on by                  |
 |------------------------------------------------------|------------------------------|
-| `copy`, `read_clipboard`, `pointer_shape=`, `bell`   | the view (bell: `visual_bell`) |
+| `copy`, `read_clipboard`, `pointer_shape=`, `input_method=`, `bell` | the view (bell: `visual_bell`) |
 | `badge=`, the progress of `report_status`, `Remote` and `Elevate` contexts | the view draws them; the events still come |
 | `title=`, `app_id=`, `notify`, links, `window_action`, `request_attention`, `request_size` | `Window#serve` |
 | `leds=`, `report_status`, `set_user_var`, `working_directory=`, `icon_title=`, marks and contexts | your app |

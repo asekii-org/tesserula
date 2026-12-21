@@ -193,6 +193,20 @@ module Tesserula
       text
     end
 
+    # Returns whether keys typed into the terminal go through the input
+    # method, as by default.
+    getter? input_method = true
+
+    # Lets keys go through the input method or, off, arrive as typed: a
+    # program turns it off where keys are commands, as in vim's normal mode
+    # (mode 737769). Emits `Event::InputMethod`.
+    def input_method=(on : Bool) : Bool
+      return on if on == @input_method
+      @input_method = on
+      emit Event::InputMethod.new(on)
+      on
+    end
+
     # Returns the shape of the mouse pointer over the terminal, nil for the
     # default one. The main and the alternate screen have their own.
     def pointer_shape : PointerShape?
@@ -330,6 +344,7 @@ module Tesserula
 
     # Takes back everything the host was told.
     private def reset_host : Nil
+      self.input_method = true
       self.title = ""
       self.icon_title = ""
       self.app_id = ""

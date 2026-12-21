@@ -406,6 +406,15 @@ describe Terminal::View do
       .should eq [{0, -1, 2, 2, "A", {0, 1, 2, 1}, 0}, {2, 0, 2, 2, "B", nil, 0}]
   end
 
+  it "lets the terminal turn its region's input method off" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.terminal.input_method = false
+    surface.root.input_method?.should be_false
+    view.terminal.input_method = true
+    surface.root.input_method?.should be_true
+  end
+
   it "draws double size rows" do
     surface = Grid::Surface.new(10, 2)
     view = Terminal::View.new(surface.root)
