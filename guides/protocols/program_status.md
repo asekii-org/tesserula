@@ -28,5 +28,8 @@ term.clear_status
   app acts on it; see [The host](../host.md).
 - `tesserula/vt` drops unfinished statuses at a new prompt and when the program
   exits, and finished ones on `Emulator#dismiss_statuses`.
+- A program written in Crystal builds reports with `VT::Report.status` and
+  `VT::Report.clear_status` (`require "tesserula/vt/report"`), which raise
+  for one a terminal would drop.
 
 Back to [Protocols](../protocols.md).

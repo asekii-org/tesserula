@@ -8,6 +8,7 @@ and reports as the bytes it expects.
 |-----------------------|-----------------------------------------------------------------|
 | `tesserula/vt`        | `VT::Emulator`: bytes in, terminal calls and replies out        |
 | `tesserula/vt/runner` | `VT::Runner`: an emulator and a `Program` on a `Terminal::View` |
+| `tesserula/vt/report` | `VT::Report`: the status and resume reports a program sends     |
 
 ## A shell in a window
 

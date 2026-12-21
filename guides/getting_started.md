@@ -10,6 +10,7 @@
 | `tesserula/program`   | `Program`, a program on a pseudo-terminal ([Programs](programs.md))      |
 | `tesserula/vt`        | `VT::Emulator`, which reads escape sequences ([Escape sequences](vt.md)) |
 | `tesserula/vt/runner` | `VT::Runner`: a program in a view, read by an emulator                   |
+| `tesserula/vt/report` | `VT::Report`: status and resume reports, for programs                    |
 
 Building an app compiles shaders, so it needs `slangc` from
 [Slang](https://github.com/shader-slang/slang/releases) on `PATH` or named in

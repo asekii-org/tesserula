@@ -60,15 +60,12 @@ class Tesserula::VT::Emulator
     @terminal.report_status(st, id: id, kind: kind, progress: progress, app: app, title: title, message: message)
   end
 
-  # Whether *id* is a status id: up to 8 names joined by `/`.
   private def status_id?(id : String) : Bool
-    return false if id.bytesize > 263
-    parts = id.split('/')
-    parts.size <= 8 && parts.all? { |part| status_name?(part) }
+    Report.id?(id)
   end
 
   private def status_name?(s : String) : Bool
-    1 <= s.size <= 32 && s.each_char.all? { |c| c.ascii_alphanumeric? || c.in?('_', '.', '+', '-') }
+    Report.name?(s)
   end
 
   # Decodes base64 *value* into one line of UTF-8 text; nil when it does not
