@@ -77,6 +77,7 @@ module Tesserula::VT
         end
       end
       @program.on_output do |bytes|
+        sync_window
         @emulator.feed(bytes)
         watch_hold
         watch_transfer
@@ -183,6 +184,7 @@ module Tesserula::VT
     # Feeds *data*, which the mirrored program wrote, to the emulator.
     def receive(data : Bytes | String) : Nil
       @receiving = true
+      sync_window
       @emulator.feed(data)
     ensure
       @receiving = false
@@ -244,6 +246,13 @@ module Tesserula::VT
     private def hear(type : T.class, *, first : Bool = false, &block : T ->) : Nil forall T
       region = @view.region
       region.on(T, first: first) { |ev| block.call(ev) unless @closed || !region.same?(@view.region) }
+    end
+
+    # Tells the emulator what XTWINOPS reports of the window.
+    private def sync_window : Nil
+      surface = self.surface
+      @emulator.iconified = surface.suspended?
+      @emulator.screen_pixels = surface.screen_pixels
     end
 
     # Follows the view to its new region.

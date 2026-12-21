@@ -168,6 +168,19 @@ describe Tesserula::VT::Runner do
     input.size.should eq 1
   end
 
+  it "reports whether the window is iconified and the screen's size" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
+    runner.connect(->(bytes : Bytes) { }, ->(cols : Int32, rows : Int32) { })
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    surface.suspended = true
+    surface.screen_pixels = {1920, 1080}
+    runner.receive("\e[11t\e[15t")
+    runner.emulator.iconified?.should be_true
+    runner.emulator.screen_pixels.should eq({1920, 1080})
+  end
+
   it "follows its view to another region" do
     surface = Tesserula::Grid::Surface.new(20, 6)
     a = surface.root.add("a") { |w, h| {0, 0, w, h // 2} }
