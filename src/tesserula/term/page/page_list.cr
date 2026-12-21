@@ -160,13 +160,6 @@ module Tesserula
       # false, changing nothing, when there is no history.
       def unscroll : Bool
         return false unless history > 0
-        last = Ref.new(@tail, @tail.size - 1)
-        above = offset(last, -1) || return false
-        @pins.each do |pin|
-          next unless pin.page.same?(last.page) && pin.row == last.row
-          pin.page = above.page
-          pin.row = above.row
-        end
         remove_last
         refresh
         damage
@@ -263,7 +256,16 @@ module Tesserula
         ref.cells.all? { |c| c.blank? && c.style == 0 }
       end
 
+      # Removes the last row; the pins on it go to the row above.
       private def remove_last : Nil
+        last = Ref.new(@tail, @tail.size - 1)
+        if above = offset(last, -1)
+          @pins.each do |pin|
+            next unless pin.page.same?(last.page) && pin.row == last.row
+            pin.page = above.page
+            pin.row = above.row
+          end
+        end
         @tail.drop_rows(1)
         @total -= 1
         if @tail.empty? && (prev = @tail.prev)
