@@ -176,6 +176,25 @@ describe Terminal::View do
     view.terminal.view_offset.should eq 3
   end
 
+  it "draws the badge over the top right, its variables filled in" do
+    surface = Grid::Surface.new(20, 10)
+    view = Terminal::View.new(surface.root)
+    badge = -> { surface.root.canvas.blocks.find(&.text.starts_with?("on")) }
+    view.terminal.set_user_var("branch", "main")
+    view.terminal.badge = "on \\(user.branch)"
+    frame(surface)
+    b = badge.call.not_nil!
+    {b.text, b.x, b.y, b.cols, b.rows}.should eq({"on main", 10, 0, 10, 2})
+    view.terminal.set_user_var("branch", "dev")
+    view.terminal.write("x\n" * 12)
+    frame(surface)
+    badge.call.not_nil!.text.should eq "on dev"
+    surface.root.canvas.blocks.size.should eq 1
+    view.terminal.badge = ""
+    frame(surface)
+    badge.call.should be_nil
+  end
+
   it "underlines the hyperlink under the pointer while links open" do
     surface = Grid::Surface.new(10, 2)
     view = Terminal::View.new(surface.root)

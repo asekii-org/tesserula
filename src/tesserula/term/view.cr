@@ -68,6 +68,8 @@ module Tesserula
       @link_tags = {} of Link => UInt32
       # The hyperlink under the pointer, underlined while links open.
       @hovered : Link? = nil
+      # The badge as drawn last, a block of the canvas.
+      @badge : Grid::BigText? = nil
       # Images as the grid takes them, with the version they show.
       @pictures = {} of Placement => {UInt64, Grid::Image}
       @slices = {} of {InlineImage, Int32, Int32, Int32} => {UInt64, Grid::Image}
@@ -262,7 +264,9 @@ module Tesserula
           known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
           types.call([] of String) unless known
         when Event::PointerChanged then @region.pointer = event.shape || PointerShape::Text
-        when Event::Bell           then flash if visual_bell?
+        when Event::Badge, Event::UserVar, Event::WorkingDirectory
+          redraw if event.is_a?(Event::Badge) || !@terminal.badge.empty?
+        when Event::Bell then flash if visual_bell?
         when Event::ColorsChanged
           show_pointer_colors
           redraw
@@ -319,6 +323,7 @@ module Tesserula
         @stale = false
         @shifted = false
         draw_rows(canvas, t, full)
+        draw_badge(canvas, t)
         draw_images(canvas, t)
         canvas.shifts.clear
         canvas.shifts.concat(shifts(t))
@@ -326,6 +331,23 @@ module Tesserula
         draw_copy_label(canvas) if copying?
         place_cursor(t)
         surface.invalidate
+      end
+
+      # Draws `Terminal#badge_text` faint over the top right: across half the
+      # width and a fifth of the height, at most. Copy mode's label takes
+      # that place.
+      private def draw_badge(canvas : Grid::Canvas, t : Terminal) : Nil
+        @badge.try { |old| canvas.blocks.reject!(&.==(old)) }
+        @badge = nil
+        text = t.badge_text.split.join(' ')
+        return if text.empty? || copying? || canvas.cols < 2 || canvas.rows < 1
+        cols = canvas.cols // 2
+        rows = Math.max(canvas.rows // 5, 1)
+        style = @region.surface.styles.intern(Grid::Style.new(faint: true))
+        badge = Grid::BigText.new(canvas.cols - cols, 0, cols, rows, text, rows.to_f, style, Grid::Align::End,
+          Grid::Align::Start)
+        canvas.blocks << badge
+        @badge = badge
       end
 
       private def measure(surface : Grid::Surface) : Nil

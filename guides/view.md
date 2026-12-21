@@ -88,6 +88,11 @@ view.link_at(3, 0)
 links, the link under the pointer is underlined (twice where it already is)
 and the pointer is a hand.
 
+## Badge
+
+`term.badge = "\\(user.branch)"` shows the badge, its variables filled in,
+faint over the top right; see [User variables and badge](protocols/user_vars.md).
+
 ## Looks
 
 The theme has the colors, the cursor and the contrast text keeps:

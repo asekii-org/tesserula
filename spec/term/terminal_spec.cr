@@ -782,6 +782,15 @@ describe Terminal do
   end
 
   describe "the host" do
+    it "fills the badge's variables in" do
+      term = Terminal.new(12, 3)
+      term.set_user_var("branch", "main")
+      term.working_directory = "file://host/tmp/a%20b"
+      term.badge = "\\(user.branch) \\( session.columns )x\\(session.rows) \\(session.path)\\(nope)"
+      term.badge_text.should eq "main 12x3 /tmp/a b"
+      term.variable("user.none").should be_nil
+    end
+
     it "saves the title and the icon title apart" do
       term = Terminal.new
       term.title = "t1"
