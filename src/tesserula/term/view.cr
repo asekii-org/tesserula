@@ -369,7 +369,7 @@ module Tesserula
         when Event::ClipboardRead
           reply = event.reply
           known = @region.surface.read_clipboard(event.mime, primary: !event.target.clipboard?) { |data| reply.call(data) }
-          reply.call(nil) unless known
+          (event.unavailable || reply.partial(nil)).call unless known
         when Event::ClipboardTypes
           types = event.reply
           known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
