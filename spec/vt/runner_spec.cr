@@ -189,6 +189,19 @@ describe Tesserula::VT::Runner do
     sent.should eq ["\e[O"]
   end
 
+  it "moves the cursor on the prompt where it is clicked" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.feed("above\r\n\e]133;A;click_events=1\a$ abcdef")
+    surface.press(3, 0, 0.5, 0.5, 1, Tesserula::Mods::None)
+    surface.release(3, 0, 0.5, 0.5, 1, Tesserula::Mods::None)
+    sent.should be_empty
+    surface.press(6, 1, 0.5, 0.5, 1, Tesserula::Mods::None)
+    surface.release(6, 1, 0.5, 0.5, 1, Tesserula::Mods::None)
+    sent.should eq ["\e[<0;7;2M"]
+  end
+
   it "brings the window's state up to date before what it is fed" do
     surface, runner = rig
     sent = [] of String

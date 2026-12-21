@@ -248,6 +248,7 @@ module Tesserula::VT
       hear(Grid::Event::Activate) { focus(true) }
       hear(Grid::Event::Deactivate) { focus(false) }
       hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
+      hear(Grid::Event::Click) { |ev| clicked(ev) }
       hear(Grid::Event::Release, first: true) { |ev| released(ev) }
       hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
       hear(Grid::Event::Leave, first: true) { |ev| left(ev) }
@@ -306,6 +307,16 @@ module Tesserula::VT
       end
       ev.claim
       @reported |= 1 << ev.button if send(ev, Emulator::MouseAction::Press, ev.button, false)
+    end
+
+    # A plain click on the prompt moves the cursor there, as the shell asked
+    # (OSC 133 A `click_events`).
+    private def clicked(ev : Grid::Event::Click) : Nil
+      return if ev.stopped? || ev.button != 1 || ev.count != 1 || !ev.mods.none?
+      return if @tmux_panes || reports?(ev.mods) || @view.copying? || @view.searching?
+      term = @view.terminal
+      return unless term.view_offset == 0 && term.selected_text.nil?
+      ev.stop if @emulator.click_prompt(ev.x, ev.y)
     end
 
     private def released(ev : Grid::Event::Release) : Nil
