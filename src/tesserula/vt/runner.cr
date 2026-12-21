@@ -28,6 +28,8 @@ module Tesserula::VT
     # How often and how much file data goes to programs reading files.
     private PUMP_MS    = 10
     private PUMP_BYTES = 256 * 1024
+    # Milliseconds after mirrored output until the history is compressed.
+    private COMPACT_MS = 1000
 
     getter view : Terminal::View
     getter emulator : Emulator
@@ -52,13 +54,16 @@ module Tesserula::VT
     @drag_chosen = DragAction::None
     @on_theme : Proc(Grid::Theme, Nil)?
     @closed = false
+    @remote_input : Proc(Bytes, Nil)?
+    @receiving = false
+    @compact_timer : Grid::Timer?
 
     # Connects *view* to a new `Emulator` with *options* and a `Program`;
     # `#start` starts it.
     def initialize(@view : Terminal::View, options : Emulator::Options = Emulator::Options.new)
       @emulator = Emulator.new(@view.terminal, options)
       @program = Program.new(@view)
-      @emulator.on_output { |bytes| @program.write(bytes) }
+      @emulator.on_output { |bytes| answer(bytes) }
       @emulator.on_signal_key { |byte| @program.pty.signal_for_key(byte) }
       @emulator.on_drag { |ev| dragged(ev) }
       @emulator.on_activation { |id| activate(id) }
@@ -89,11 +94,13 @@ module Tesserula::VT
     # Starts *argv*, nil the user's shell, in *dir* with *env* added to the
     # environment, as `Program#start` does with `TERM` set to `TERM`.
     #
-    # Raises `IO::Error` when a program runs already or it cannot be started.
+    # Raises `IO::Error` when a program runs already, the runner is connected
+    # (`#connect`) or the program cannot be started.
     #
     # The program also gets `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the
     # emulator's `Emulator::Options#name` and `#version`, and `TERM_FEATURES`.
     def start(argv : Array(String)? = nil, *, dir : String? = nil, env : Hash(String, String)? = nil) : self
+      raise IO::Error.new("the runner mirrors a program") if connected?
       vars = {"TERM_PROGRAM"         => @emulator.options.name,
               "TERM_PROGRAM_VERSION" => @emulator.options.version,
               "TERM_FEATURES"        => @emulator.features}
@@ -136,14 +143,67 @@ module Tesserula::VT
       @program.stop(grace)
       @closed = true
       end_hold
-      {@hold_timer, @pump_timer}.each &.try(&.cancel)
-      @hold_timer = @pump_timer = nil
+      {@hold_timer, @pump_timer, @compact_timer}.each &.try(&.cancel)
+      @hold_timer = @pump_timer = @compact_timer = nil
+      @remote_input = nil
       @emulator.file_transfer.try(&.close)
       @drop = nil
       @drag_from = nil
       end_tmux
       @on_theme.try { |block| surface.off_theme(block) }
       @on_theme = nil
+    end
+
+    # Makes the runner mirror a program that runs elsewhere instead of starting
+    # its own: what the program writes comes in through `#receive`, and what
+    # keys, text, pastes, the mouse and focus send goes to *input*. The
+    # region's size in cells goes to *resize* instead of to the terminal,
+    # whose size `#mirror_size` sets. Replies to queries in what comes in are
+    # dropped, as the terminal of the program answers them.
+    #
+    # ```
+    # runner.connect(->(bytes : Bytes) { socket.write(bytes) }, ->(cols : Int32, rows : Int32) { send_size(cols, rows) })
+    # ```
+    #
+    # Raises `IO::Error` when a program runs here.
+    def connect(input : Bytes ->, resize : Int32, Int32 ->) : self
+      raise IO::Error.new("a program runs here") if @program.running?
+      @remote_input = input
+      @view.on_resize { |cols, rows| resize.call(cols, rows) }
+      self
+    end
+
+    # Returns whether the runner mirrors a program that runs elsewhere.
+    def connected? : Bool
+      !@remote_input.nil?
+    end
+
+    # Feeds *data*, which the mirrored program wrote, to the emulator.
+    def receive(data : Bytes | String) : Nil
+      @receiving = true
+      @emulator.feed(data)
+    ensure
+      @receiving = false
+      @compact_timer ||= surface.after(COMPACT_MS) do
+        @compact_timer = nil
+        @view.terminal.compact
+      end
+    end
+
+    # Gives the terminal of a connected runner the size of the mirrored one,
+    # *cols* by *rows*.
+    def mirror_size(cols : Int32, rows : Int32) : Nil
+      return if cols <= 0 || rows <= 0 || {cols, rows} == @view.terminal.size
+      @view.terminal.resize(cols, rows)
+    end
+
+    # Sends what the emulator says to the program.
+    private def answer(bytes : Bytes) : Nil
+      if input = @remote_input
+        input.call(bytes) unless @receiving
+      else
+        @program.write(bytes)
+      end
     end
 
     def closed? : Bool

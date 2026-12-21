@@ -110,6 +110,7 @@ module Tesserula
       @before_frame : Proc(Float64, Nil)?
       @on_theme : Proc(Grid::Theme, Nil)?
       @on_event : Proc(AnyEvent, Nil)?
+      @resize_handler : Proc(Int32, Int32, Nil)?
 
       # Shows *terminal* in *region* and gives it the region's size.
       def initialize(@region : Grid::Region, @terminal : Terminal = Terminal.new)
@@ -139,6 +140,15 @@ module Tesserula
       # ```
       def on_link(&block : Link ->) : Nil
         @link_handlers << ->(link : Link) { block.call(link); nil }
+      end
+
+      # Calls *block* with the region's size in cells whenever it changes,
+      # instead of giving it to the terminal: for a terminal that mirrors one of
+      # another size, whose size the mirrored one sets. The region shows as much
+      # as fits.
+      def on_resize(&block : Int32, Int32 ->) : Nil
+        @resize_handler = ->(cols : Int32, rows : Int32) { block.call(cols, rows); nil }
+        fit
       end
 
       # Handles *uri* as a click on a hyperlink to it, as a program asks with
@@ -256,7 +266,11 @@ module Tesserula
 
       private def fit : Nil
         return if @region.width <= 0 || @region.height <= 0
-        @terminal.resize(@region.width, @region.height)
+        if handler = @resize_handler
+          handler.call(@region.width, @region.height)
+        else
+          @terminal.resize(@region.width, @region.height)
+        end
         @stale = true
       end
 

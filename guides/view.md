@@ -130,3 +130,12 @@ Tesserula::Window.new(surface, title: "demo", font: font)
 ```
 
 A window zooms with ctrl+plus, ctrl+minus and ctrl+0.
+
+## Size
+
+The terminal takes the size of the region. `on_resize` takes it instead, for a
+terminal that mirrors one of another size; the region shows as much as fits:
+
+```crystal
+view.on_resize { |cols, rows| tell_the_other_side(cols, rows) }
+```

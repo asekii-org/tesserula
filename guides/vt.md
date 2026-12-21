@@ -33,6 +33,12 @@ window.run
   `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the emulator's `Options#name`
   and `#version`, and `TERM_FEATURES`.
 - `close` stops the program.
+- `connect` mirrors a program that runs elsewhere, such as on a server: feed
+  what it writes to `receive`, set its size with `mirror_size`; keys, text,
+  pastes, the mouse and focus go to the input block, replies to queries are
+  dropped. Show what came before with a capture (see below) fed to `receive`.
+- `hand_off` and `adopt` keep the program over an `exec` (see
+  [Programs](programs.md)).
 - tmux in control mode (`tmux -CC`) shows its panes over the view, laid out
   as tmux lays out the window; keys go to the pane with the focus, a click
   focuses a pane. `tmux_panes` returns them while tmux runs.

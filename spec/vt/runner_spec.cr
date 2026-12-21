@@ -145,6 +145,29 @@ describe Tesserula::VT::Runner do
     runner2.close
   end
 
+  it "mirrors a program that runs elsewhere" do
+    surface, runner = rig
+    input = [] of String
+    sizes = [] of {Int32, Int32}
+    runner.connect(->(bytes : Bytes) { input << String.new(bytes); nil }, ->(c : Int32, r : Int32) { sizes << {c, r}; nil })
+    runner.connected?.should be_true
+    sizes.should eq [{20, 5}]
+    expect_raises(IO::Error) { runner.start }
+    runner.receive("hi\e[c\e[?2004h")
+    runner.view.terminal.row_text(0).should eq "hi"
+    input.should be_empty
+    surface.pasted("p")
+    input.should eq ["\e[200~p\e[201~"]
+    surface.resize(30, 6)
+    sizes.last.should eq({30, 6})
+    runner.view.terminal.size.should eq({20, 5})
+    runner.mirror_size(25, 4)
+    runner.view.terminal.size.should eq({25, 4})
+    runner.close
+    surface.pasted("q")
+    input.size.should eq 1
+  end
+
   it "lets go of its view on close" do
     surface, runner = rig
     sent = [] of String
