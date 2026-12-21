@@ -21,7 +21,7 @@ end
 ```
 
 - The `mac` is the SHA-256 of the report before it, a `:` and a token the
-  program finds in `OSC7577_TOKEN`. `tesserula-vt` checks it, the time (within
+  program finds in `OSC7577_TOKEN`. `tesserula/vt` checks it, the time (within
   60 seconds) and the form; set `Emulator#resume_token` and hand the reports of
   `Emulator#on_resume` to `report`, or `clear` when the command is nil.
 - `report` refuses processes of other users, outside the leader's tree or on

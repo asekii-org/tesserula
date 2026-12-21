@@ -1,5 +1,5 @@
 name: tesserula
-version: 0.7.0
+version: 0.8.0
 
 authors:
   - shpeckman
@@ -7,7 +7,8 @@ authors:
 description: |
   An embeddable terminal drawn on the GPU and driven from Crystal: styled
   text, cursor and editing, hyperlinks, sized text, glyphs, images and
-  smooth scrolling through a typed API instead of escape sequences.
+  smooth scrolling through a typed API instead of escape sequences, and an
+  emulator that reads those of xterm, DEC and kitty to run programs.
 
 crystal: ">= 1.22.0"
 

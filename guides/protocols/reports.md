@@ -35,7 +35,7 @@ term.colors[Tesserula::Palette::BACKGROUND]
 - The getters count from 0, while the replies count from 1.
 - DA1, DA2, DA3, XTVERSION and the fixed DEC status reports (printer,
   keyboard, locator and the like) depend on the emulator, not on the screen.
-  `tesserula-vt` answers them by itself.
+  `tesserula/vt` answers them by itself.
 - `history_limit` tells a program whether history and smooth scrolling are
   available (OSC 2254).
 - The restoring sequences (DECRSPS, a cursor report played back) are sets, not

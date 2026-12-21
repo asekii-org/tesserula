@@ -1,0 +1,120 @@
+require "spec"
+require "base64"
+require "digest/sha256"
+require "../../src/tesserula/vt/runner"
+
+private def rig
+  surface = Tesserula::Grid::Surface.new(20, 5)
+  view = Tesserula::Terminal::View.new(surface.root)
+  runner = Tesserula::VT::Runner.new(view)
+  surface.root.focus
+  {surface, runner}
+end
+
+describe Tesserula::VT::Runner do
+  it "sends a paste once" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e[?2004h")
+    surface.pasted("abc")
+    sent.should eq ["\e[200~abc\e[201~"]
+  end
+
+  it "pastes once on ctrl+shift+v" do
+    surface, runner = rig
+    asked = 0
+    surface.paster = -> { asked += 1; nil }
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    mods = Tesserula::Mods::Control | Tesserula::Mods::Shift
+    surface.key(Tesserula::KeyEvent.new(code: 'v'.ord.to_u32, mods: mods))
+    surface.key(Tesserula::KeyEvent.new(code: 'v'.ord.to_u32, mods: mods, action: Tesserula::KeyAction::Release))
+    asked.should eq 1
+    sent.should eq [] of String
+  end
+
+  it "passes drops to a program that takes them" do
+    surface, runner = rig
+    accepted = [] of {String?, Tesserula::Grid::DragAction, Tesserula::Grid::DragAction}
+    finished = [] of Tesserula::Grid::DragAction
+    surface.drop_host = {
+      ->(m : String?, a : Tesserula::Grid::DragAction, p : Tesserula::Grid::DragAction) { accepted << {m, a, p}; nil },
+      ->(m : String, cb : Proc(Bytes?, Nil)) { cb.call("hi".to_slice); true },
+      ->(a : Tesserula::Grid::DragAction) { finished << a; nil },
+    }
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e]72;t=a\e\\")
+    surface.drag_over(3, 1, 0.5, 0.5, ["text/plain"], Tesserula::Grid::DragAction::Copy)
+    sent.join.should start_with "\e]72;t=m:x=3:y=1:"
+    runner.emulator.feed("\e]72;t=m:o=1;text/plain\e\\")
+    accepted.last.should eq({"text/plain", Tesserula::Grid::DragAction::Copy, Tesserula::Grid::DragAction::Copy})
+    sent.clear
+    surface.drop_offered(3, 1, 0.5, 0.5, ["text/plain"]).should be_true
+    sent.join.should start_with "\e]72;t=M:x=3:y=1:"
+    sent.clear
+    runner.emulator.feed("\e]72;t=r:x=1\e\\")
+    sent.join.should contain Base64.strict_encode("hi")
+    runner.emulator.feed("\e]72;t=r:o=1\e\\")
+    finished.size.should eq 1
+  end
+
+  it "leaves drops to the view when the program takes none" do
+    surface, _ = rig
+    surface.drop_offered(1, 1, 0.5, 0.5, ["text/plain"]).should be_false
+  end
+
+  it "offers the program's drag after a press and a move" do
+    surface, runner = rig
+    offered = [] of Array(String)
+    hand = nil
+    surface.drag_offerer = ->(m : Array(String), a : Tesserula::Grid::DragAction, cb : Proc(Tesserula::Grid::DragUpdate, Nil)) {
+      offered << m
+      hand = cb
+      true
+    }
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e]72;t=o:x=1\e\\")
+    surface.press(1, 1, 0.5, 0.5, 1, Tesserula::Mods::None)
+    surface.motion(4, 1, 0.5, 0.5, Tesserula::Mods::None)
+    sent.join.should start_with "\e]72;t=o:x=4:y=1:"
+    sent.clear
+    runner.emulator.feed("\e]72;t=o:o=1;text/plain\e\\")
+    runner.emulator.feed("\e]72;t=P:x=-1\e\\")
+    offered.should eq [["text/plain"]]
+    sent.join.should contain "t=E;OK"
+  end
+
+  it "hands signed resume reports to its records" do
+    _, runner = rig
+    records = Tesserula::Resume::Records.new
+    runner.resume = records
+    runner.emulator.resume_token = "t"
+    body = "pid=#{Process.pid}:time=#{Time.utc.to_unix}:argv=#{Base64.strict_encode("/bin/sh")}"
+    runner.emulator.feed("\e]7577;#{body}:mac=#{Digest::SHA256.hexdigest("#{body}:t")}\e\\")
+    records.to_a.map(&.argv).should eq [["/bin/sh"]]
+    body = "pid=#{Process.pid}:time=#{Time.utc.to_unix}:clear=1"
+    runner.emulator.feed("\e]7577;#{body}:mac=#{Digest::SHA256.hexdigest("#{body}:t")}\e\\")
+    records.to_a.should be_empty
+  end
+
+  it "lets go of its view on close" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e[?2004h")
+    runner.close
+    runner.closed?.should be_true
+    runner.program.running?.should be_false
+    surface.pasted("abc")
+    surface.theme = surface.theme
+    sent.should be_empty
+
+    again = Tesserula::VT::Runner.new(runner.view)
+    again.emulator.on_output { |bytes| sent << String.new(bytes) }
+    surface.pasted("abc")
+    sent.should eq ["abc"]
+  end
+end

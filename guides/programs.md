@@ -2,8 +2,8 @@
 
 `require "tesserula/program"` runs a program on a pseudo-terminal as large as
 a terminal. tesserula does not read what the program writes: hand it to the
-terminal yourself, or to the `tesserula-vt` shard, which reads the escape
-sequences and makes the calls of [Protocols](protocols.md).
+terminal yourself, or let `Tesserula::VT::Runner` read the escape sequences
+and make the calls of [Protocols](protocols.md); see [Escape sequences](vt.md).
 
 ```crystal
 require "tesserula"
@@ -57,7 +57,7 @@ end
 
 - `report` refuses processes of other users, processes outside the tree of the
   leader and processes on another terminal line. Check the signature of the
-  report before: `tesserula-vt` does.
+  report before: `tesserula/vt` does.
 - A record outlives its program by `grace`, so the records of a terminal that
   shuts down are still there to save.
 - `Rules.builtin` knows a few programs; add your own with `<<`.

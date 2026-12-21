@@ -61,9 +61,9 @@ store.clear
 ## Notes
 
 - Kitty chunks (`m=1`), media and compression belong to the byte stream:
-  `tesserula-vt` gathers them, you hold the whole `Image`. The store keeps no
+  `tesserula/vt` gathers them, you hold the whole `Image`. The store keeps no
   quota.
-- Sixel registers and XTSMGRAPHICS are `tesserula-vt`'s; the terminal sees the
+- Sixel registers and XTSMGRAPHICS are `tesserula/vt`'s; the terminal sees the
   decoded image.
 - ReGIS and Tektronix drawing are not read: draw the picture and `place_image`
   it.

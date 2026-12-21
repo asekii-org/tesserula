@@ -28,6 +28,6 @@ term.scroll_to_context(-1) # the view to the context start above its top
   `end_context` ends the innermost one and emits `Event::ContextEnded`. Your app
   acts on both; see [The host](../host.md).
 - `in_context` also ends contexts the block started and left open.
-- `tesserula-vt` does not read OSC 3008 yet: call these yourself.
+- `tesserula/vt` reads OSC 3008 and ends only the contexts its program started.
 
 Back to [Protocols](../protocols.md).

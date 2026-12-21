@@ -2,11 +2,14 @@
 
 ## What to require
 
-| Require            | Gives                                                              |
-|--------------------|--------------------------------------------------------------------|
-| `tesserula`        | `Terminal`, `Terminal::View` and the grid with its embeds          |
-| `tesserula/term`   | only `Terminal`: a screen without drawing, for tests and tools     |
-| `tesserula/window` | `Window`, a Wayland window showing a surface                       |
+| Require               | Gives                                                                    |
+|-----------------------|--------------------------------------------------------------------------|
+| `tesserula`           | `Terminal`, `Terminal::View` and the grid with its embeds                |
+| `tesserula/term`      | only `Terminal`: a screen without drawing, for tests and tools           |
+| `tesserula/window`    | `Window`, a Wayland window showing a surface                             |
+| `tesserula/program`   | `Program`, a program on a pseudo-terminal ([Programs](programs.md))      |
+| `tesserula/vt`        | `VT::Emulator`, which reads escape sequences ([Escape sequences](vt.md)) |
+| `tesserula/vt/runner` | `VT::Runner`: a program in a view, read by an emulator                   |
 
 Building an app compiles shaders, so it needs `slangc` from
 [Slang](https://github.com/shader-slang/slang/releases) on `PATH` or named in

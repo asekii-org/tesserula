@@ -3,7 +3,9 @@
 An embeddable terminal for Crystal, drawn on the GPU and driven by method
 calls. What programs do with escape sequences is a typed API here: styled text,
 cursor and editing, history, hyperlinks, images and animation, vector glyphs,
-smooth scrolling, the clipboard, notifications. There is no parser and no PTY.
+smooth scrolling, the clipboard, notifications. `tesserula/vt` adds what runs
+programs: it reads the escape sequences of xterm, DEC and kitty into those calls
+and sends programs their keyboard, mouse, pastes and reports.
 
 ## Installation
 
@@ -40,7 +42,8 @@ window.serve(view)
 window.run
 ```
 
-`crystal run examples/tour.cr` shows more.
+`crystal run examples/tour.cr` shows more; `crystal run examples/shell.cr`
+runs a shell.
 
 ## Guides
 
@@ -50,6 +53,7 @@ window.run
 - [The view](guides/view.md): selection, search, copy mode, scrolling, looks
 - [The host](guides/host.md): title, notifications, clipboard, marks, events
 - [Programs](guides/programs.md): a program on a pseudo-terminal, resume reports
+- [Escape sequences](guides/vt.md): a program's escape sequences read into calls
 - [Embedding](guides/embedding.md): in an OpenGL app or a toolkit of your own
 - [Protocols](guides/protocols.md): which call stands for which escape sequence
 

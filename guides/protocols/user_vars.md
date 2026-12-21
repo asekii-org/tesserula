@@ -18,7 +18,7 @@ term.badge = "\\(user.branch)"
 
 - `set_user_var` emits `Event::UserVar`, `badge=` emits `Event::Badge` with the
   format as given. Your app acts on both; see [The host](../host.md).
-- `tesserula-vt` answers ReportVariable for `user.*`, `session.columns`,
+- `tesserula/vt` answers ReportVariable for `user.*`, `session.columns`,
   `session.rows` and `session.path`.
 
 Back to [Protocols](../protocols.md).

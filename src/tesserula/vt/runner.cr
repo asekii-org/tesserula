@@ -1,0 +1,335 @@
+require "../../tesserula"
+require "../program"
+require "../vt"
+
+module Tesserula::VT
+  # Runs a program in a `Terminal::View`: what the program writes is read as
+  # escape sequences, and keys, text, pastes, the mouse and focus go to it as
+  # the bytes it expects.
+  #
+  # ```
+  # surface = Tesserula::Grid::Surface.new(80, 24)
+  # view = Tesserula::Terminal::View.new(surface.root)
+  # window = Tesserula::Window.new(surface)
+  # window.serve(view)
+  # runner = Tesserula::VT::Runner.new(view).start
+  # runner.program.on_exit { window.close }
+  # surface.root.focus
+  # window.run
+  # ```
+  #
+  # Search and copy mode of the view take keys and the mouse first; Shift with
+  # the mouse selects unless the program asked for it (XTSHIFTESCAPE).
+  class Runner
+    # The `TERM` programs get.
+    TERM = "xterm-256color"
+
+    # How often and how much file data goes to programs reading files.
+    private PUMP_MS    = 10
+    private PUMP_BYTES = 256 * 1024
+
+    getter view : Terminal::View
+    getter emulator : Emulator
+    getter program : Program
+    # Returns the records of programs that reported how to resume them
+    # (OSC 7577), nil when the runner takes no reports. Set it before
+    # `#start`: the program then gets `OSC7577_TOKEN` to sign them with.
+    property resume : Resume::Records?
+
+    # The buttons whose press went to the program, a bit each.
+    @reported = 0
+    @hold_timer : Grid::Timer?
+    @pump_timer : Grid::Timer?
+    # The drop the program is told about, and the cell a left press on a
+    # program offering drags began at (nil: none, or the gesture began).
+    @drop : Grid::DropOffer?
+    @drag_from : {Int32, Int32}?
+    @on_theme : Proc(Grid::Theme, Nil)?
+    @closed = false
+
+    # Connects *view* to a new `Emulator` with *options* and a `Program`;
+    # `#start` starts it.
+    def initialize(@view : Terminal::View, options : Emulator::Options = Emulator::Options.new)
+      @emulator = Emulator.new(@view.terminal, options)
+      @program = Program.new(@view)
+      @emulator.on_output { |bytes| @program.write(bytes) }
+      @emulator.on_signal_key { |byte| @program.pty.signal_for_key(byte) }
+      @emulator.on_drag { |ev| dragged(ev) }
+      @emulator.on_activation { |id| activate(id) }
+      # A file of another machine cannot be fetched here.
+      @emulator.on_open_url { |request| !request.remote && @view.open_link(request.url) }
+      @emulator.on_resume do |pid, argv, cwd|
+        if records = @resume
+          argv ? records.report(pid, argv, cwd) : records.clear(pid)
+        end
+      end
+      @program.on_output do |bytes|
+        @emulator.feed(bytes)
+        watch_hold
+        watch_transfer
+      end
+      @program.on_exit do |_|
+        end_hold
+        @emulator.exited
+        @pump_timer.try(&.cancel)
+        @pump_timer = nil
+        @emulator.file_transfer.try(&.close)
+      end
+      listen
+    end
+
+    # Starts *argv*, nil the user's shell, in *dir* with *env* added to the
+    # environment, as `Program#start` does with `TERM` set to `TERM`.
+    #
+    # Raises `IO::Error` when a program runs already or it cannot be started.
+    def start(argv : Array(String)? = nil, *, dir : String? = nil, env : Hash(String, String)? = nil) : self
+      if records = @resume
+        token = Random::Secure.hex(16)
+        env = (env || {} of String => String).merge({"OSC7577_TOKEN" => token})
+        @emulator.resume_token = token
+      end
+      @program.start(argv, dir: dir, env: env, term: TERM)
+      @resume.try { |records| records.leader = @program.pty.pid }
+      self
+    end
+
+    # Disconnects the runner from its view: the program is stopped, and keys,
+    # the mouse and theme changes no longer reach it. The view stays as it
+    # is; close it apart, or give it to a new runner.
+    def close(grace : Time::Span = 1.second) : Nil
+      return if @closed
+      @program.stop(grace)
+      @closed = true
+      end_hold
+      {@hold_timer, @pump_timer}.each &.try(&.cancel)
+      @hold_timer = @pump_timer = nil
+      @emulator.file_transfer.try(&.close)
+      @drop = nil
+      @drag_from = nil
+      @on_theme.try { |block| surface.off_theme(block) }
+      @on_theme = nil
+    end
+
+    def closed? : Bool
+      @closed
+    end
+
+    private def surface : Grid::Surface
+      @view.region.surface
+    end
+
+    private def listen : Nil
+      hear(Grid::Event::Input) { |ev| typed(ev) }
+      hear(Grid::Event::Text) do |ev|
+        @emulator.text(ev.text)
+        ev.stop
+      end
+      hear(Grid::Event::Paste) do |ev|
+        @emulator.paste(ev.text)
+        ev.stop
+      end
+      hear(Grid::Event::Focus) { @emulator.focused = true }
+      hear(Grid::Event::Blur) { @emulator.focused = false }
+      hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
+      hear(Grid::Event::Release, first: true) { |ev| released(ev) }
+      hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
+      hear(Grid::Event::Leave, first: true) { |ev| left(ev) }
+      hear(Grid::Event::Scroll, first: true) { |ev| scrolled(ev) }
+      hear(Grid::Event::DragOver, first: true) { |ev| drag_over(ev) }
+      hear(Grid::Event::DropOffered, first: true) { |ev| drop_offered(ev) }
+      @on_theme = surface.on_theme { surface.after_frame { @emulator.color_scheme_changed unless @closed } }
+    end
+
+    # Handles events of type *type* while the runner is open; a region keeps
+    # its handlers, so a closed runner passes them on.
+    private def hear(type : T.class, *, first : Bool = false, &block : T ->) : Nil forall T
+      @view.region.on(T, first: first) { |ev| block.call(ev) unless @closed }
+    end
+
+    private def typed(ev : Grid::Event::Input) : Nil
+      return unless @emulator.key(ev.key)
+      ev.stop
+      @view.terminal.scroll_to_bottom unless ev.key.action.release?
+    end
+
+    # Whether the mouse with *mods* goes to the program rather than the view.
+    private def reports?(mods : Mods) : Bool
+      @emulator.mouse_tracking? && !@view.copying? && !@view.searching? &&
+        (@emulator.shift_to_program? || !mods.shift?)
+    end
+
+    private def pressed(ev : Grid::Event::Press) : Nil
+      @emulator.pressed
+      unless reports?(ev.mods)
+        if ev.button == 1 && @emulator.offers_drags? && !@view.copying? && !@view.searching?
+          @drag_from = {ev.x, ev.y}
+          ev.claim
+        end
+        return
+      end
+      ev.claim
+      @reported |= 1 << ev.button if send(ev, Emulator::MouseAction::Press, ev.button, false)
+    end
+
+    private def released(ev : Grid::Event::Release) : Nil
+      if ev.button == 1 && @drag_from
+        @drag_from = nil
+        @emulator.drag_gesture_end
+      end
+      bit = 1 << ev.button
+      return if @reported & bit == 0
+      @reported &= ~bit
+      ev.claim
+      send(ev, Emulator::MouseAction::Release, ev.button, false)
+    end
+
+    private def moved(ev : Grid::Event::Motion) : Nil
+      if ev.button == 1 && (from = @drag_from)
+        ev.claim
+        return if from == {ev.x, ev.y} || from[0] < 0
+        @drag_from = {-1, -1}
+        col, row, pixel = place(ev)
+        @emulator.drag_gesture(col, row, pixel[0], pixel[1])
+        return
+      end
+      held = ev.button != 0
+      return unless held ? @reported & (1 << ev.button) != 0 : reports?(ev.mods)
+      ev.claim if send(ev, Emulator::MouseAction::Motion, ev.button, held)
+    end
+
+    private def left(ev : Grid::Event::Leave) : Nil
+      send(ev, Emulator::MouseAction::Leave, 0, false) if reports?(ev.mods)
+    end
+
+    private def scrolled(ev : Grid::Event::Scroll) : Nil
+      return if @view.copying? || @view.searching?
+      tracking = reports?(ev.mods)
+      return if @emulator.mouse_tracking? && !tracking
+      rows = ev.precise? || tracking ? ev.dy : ev.dy * @view.wheel_rows
+      col, row, pixel = place(ev)
+      return unless @emulator.mouse_scroll(col, row, ev.dx, rows, ev.mods, pixel)
+      ev.claim
+      ev.stop
+    end
+
+    private def send(ev : Grid::Event::Pointer, action : Emulator::MouseAction, button : Int32, held : Bool) : Bool
+      col, row, pixel = place(ev)
+      @emulator.mouse(action, button, col, row, ev.mods, held: held, pixel: pixel)
+    end
+
+    # The cell of *ev* on the screen, and its position in pixels.
+    private def place(ev : Grid::Event::Pointer) : {Int32, Int32, {Int32, Int32}}
+      term = @view.terminal
+      width, height = term.cell_pixels
+      col = ev.x.clamp(0, term.cols - 1)
+      row = ev.y.clamp(0, term.rows - 1)
+      px = ((ev.x + ev.px) * width).to_i.clamp(0, term.cols * width - 1)
+      py = ((ev.y + ev.py) * height).to_i.clamp(0, term.rows * height - 1)
+      {col, row, {px, py}}
+    end
+
+    # Tells the program about data dragged over it, when it takes drops.
+    private def drag_over(ev : Grid::Event::DragOver) : Nil
+      offer = ev.offer
+      if offer.left?
+        @emulator.drag_leave if @drop.same?(offer)
+        @drop = nil if @drop.same?(offer)
+        return
+      end
+      return unless @emulator.accepts_drops?
+      @drop = offer
+      col, row, pixel = place(ev)
+      @emulator.drag_over(col, row, pixel[0], pixel[1], offer.mimes, vt_action(offer.actions))
+      ev.stop
+    end
+
+    # Hands a drop to the program, which reads it through `DropRead`.
+    private def drop_offered(ev : Grid::Event::DropOffered) : Nil
+      return unless @emulator.accepts_drops?
+      offer = ev.offer
+      offer.keep
+      @drop = offer
+      col, row, pixel = place(ev)
+      @emulator.drop(col, row, pixel[0], pixel[1], offer.mimes, vt_action(offer.actions))
+      ev.stop
+    end
+
+    private def dragged(ev : DragEvent) : Nil
+      case ev
+      in DropAccept
+        return unless offer = @drop
+        action = grid_action(ev.action)
+        offer.accept(ev.mimes.first?, action.none? ? Grid::DragAction::Copy : action,
+          action.move? ? Grid::DragAction::Move : Grid::DragAction::Copy)
+      in DropRead
+        offer = @drop
+        unless offer && offer.read(ev.mime) { |data| @emulator.drop_data(data) }
+          @emulator.drop_data(nil)
+        end
+      in DropFinish
+        @drop.try(&.finish(grid_action(ev.action)))
+        @drop = nil
+      in DragStart
+        ok = surface.offer_drag(ev.mimes, grid_action(ev.actions)) { |u| drag_update(u) }
+        @emulator.drag_started(ok)
+      end
+    end
+
+    # Passes what happens to the program's drag on to it.
+    private def drag_update(u : Grid::DragUpdate) : Nil
+      case u.status
+      in .target?    then @emulator.drag_target(u.mime)
+      in .action?    then @emulator.drag_action(vt_action(u.action))
+      in .dropped?   then @emulator.drag_dropped
+      in .finished?  then @emulator.drag_finished(false)
+      in .cancelled? then @emulator.drag_finished(true)
+      in .request?
+        return unless req = u.request
+        @emulator.drag_request(req.mime) { |data| data ? req.reply(data) : req.fail }
+      end
+    end
+
+    private def vt_action(action : Grid::DragAction) : DragAction
+      DragAction.new(action.value & 3)
+    end
+
+    private def grid_action(action : DragAction) : Grid::DragAction
+      Grid::DragAction.new(action.value)
+    end
+
+    # Ends a synchronized update (mode 2026) the program left open too long.
+    private def watch_hold : Nil
+      return if @hold_timer
+      return unless left = @emulator.expire_update
+      @hold_timer = surface.after(left) do
+        @hold_timer = nil
+        watch_hold
+      end
+    end
+
+    # Sends file data to a program reading files while its input has room.
+    private def watch_transfer : Nil
+      return if @pump_timer
+      return unless (transfer = @emulator.file_transfer) && transfer.pending?
+      @pump_timer = surface.after(PUMP_MS) do
+        @pump_timer = nil
+        transfer.pump(PUMP_BYTES) unless @program.pty.write_pending?
+        watch_transfer
+      end
+    end
+
+    private def end_hold : Nil
+      @hold_timer.try(&.cancel)
+      @hold_timer = nil
+      @emulator.feed("\e[?2026l")
+    end
+
+    # Asks the window for the XDG activation token the program wants.
+    private def activate(id : String) : Nil
+      asked = surface.request_activation_token do |token|
+        token ? @emulator.activation_token(id, token) : @emulator.activation_failed(id, :failed)
+      end
+      @emulator.activation_failed(id, :unsupported) unless asked
+    end
+  end
+end

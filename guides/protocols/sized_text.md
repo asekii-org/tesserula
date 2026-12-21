@@ -20,6 +20,6 @@ term.write_sized("½", width: 1, fraction: {1, 2}, valign: :center, halign: :cen
 ```
 
 - The cursor moves past the block; at the right margin it wraps first.
-- `tesserula-vt` drops text over 4096 bytes in one sequence.
+- `tesserula/vt` drops text over 4096 bytes in one sequence.
 
 Back to [Protocols](../protocols.md).

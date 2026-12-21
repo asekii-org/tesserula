@@ -1,7 +1,8 @@
 # tesserula for agents
 
-Crystal shard: a terminal screen driven by method calls (no escape sequence
-parser, no PTY), drawn on the GPU and embeddable. Linux only. The
+Crystal shard: a terminal screen driven by method calls, drawn on the GPU and
+embeddable, and an emulator that reads programs' escape sequences into those
+calls. Linux only. The
 [guides](guides/getting_started.md) explain each part; read the one you need.
 
 ## Using it
@@ -10,6 +11,10 @@ parser, no PTY), drawn on the GPU and embeddable. Linux only. The
   `tesserula/term`: only `Terminal`, headless. `tesserula/window`: `Window`
   (Wayland, fenestra). `tesserula/program`: `Program`, `PTY`, `Resume` (a
   program on a pseudo-terminal; its output is not read).
+- `tesserula/vt`: `VT::Emulator`, headless; `feed` bytes, `take_output` or
+  `on_output` for replies. `tesserula/vt/runner`: `VT::Runner`, an emulator
+  and a `Program` on a `Terminal::View`; `start`, `close`. Programs get
+  `TERM=xterm-256color`.
 - Minimal app: `Grid::Surface.new` → `Terminal::View.new(surface.root)` →
   `view.terminal.write(...)` → `Window.new(surface)` → `window.serve(view)` →
   `window.run` (blocks).
@@ -55,8 +60,12 @@ term.row_text(0) # => "ok"
 | `src/tesserula/render/`      | GPU drawing: glyphs, atlases, passes, Slang shaders           |
 | `src/tesserula/window/`      | `Window#serve`, notifications, recolored pointers             |
 | `src/tesserula/program/`     | `Program`, `PTY`, resume records and rules                    |
+| `src/tesserula/vt/`          | `VT::Emulator`: parser, options, state; `runner.cr`, `tmux/`  |
+| `src/tesserula/vt/emulator/` | a file per topic; `dispatch.cr` holds the CSI and ESC tables  |
 
 `term/` must not require `grid/` or `render/`; only `term/view.cr` does.
+`vt/` requires only `term/`; only `vt/runner.cr` requires the grid and
+`program/`.
 
 ### Rules
 
@@ -76,15 +85,39 @@ term.row_text(0) # => "ok"
 - New protocol support: method, spec, a guide in `guides/protocols/` and its
   row in `guides/protocols.md`.
 
+### Rules of `vt/`
+
+- The emulator uses only the public API of `Terminal`. When it falls short,
+  extend `Terminal` (method, spec, row in `guides/protocols.md`).
+- Modes the terminal has are read and set on it (`mode?`, `set_mode`); the
+  emulator keeps only the others. The terminal's `Newline` mode stays off: the
+  emulator does LNM itself.
+- State of the screen lives in the terminal: pen, title and color stacks, saved
+  modes, character sets, smooth regions by id, kitty images and placements by
+  id (`image_store`). The emulator keeps only what the wire needs: chunked
+  payloads, report strings, id allocation, keyboard flags.
+- C0 controls call `index`, `carriage_return`, `tab`, `backspace`; never
+  `write` them.
+- New sequence: a handler in the topic's file in `vt/emulator/`, an entry in
+  the dispatch table or the `case` of `osc.cr`, a spec in `spec/vt/`, and a
+  line in `guides/vt.md` when it is a new protocol.
+- Replies driven by the host (not by `feed`) call `flush` themselves.
+- Reading the clipboard or title, file transfer and opening URLs stay off by
+  default (`Emulator::Options`).
+- Specs use the `Rig` of `spec/vt/spec_helper.cr`, which answers the methods of
+  the emulator and the terminal; it cannot pass blocks.
+
 ### Checks
 
 ```sh
 crystal spec                              # all; spec/live needs sway
 crystal spec spec/term                    # fast, most of the terminal
+crystal spec spec/vt                      # the emulator
 crystal tool format --check src spec examples bench
-crystal docs src/tesserula.cr src/tesserula/window.cr
+crystal docs src/tesserula.cr src/tesserula/window.cr src/tesserula/vt/runner.cr
 crystal run --release bench/frames.cr     # time per frame
 crystal run examples/tour.cr              # look at it
+crystal run examples/shell.cr -- htop     # a program through the emulator
 ```
 
 - Specs draw on the GPU: EGL with dma-buf export and a color emoji font.
@@ -95,5 +128,6 @@ crystal run examples/tour.cr              # look at it
 - `LZ4_SLOW=1` also runs the exhaustive compression spec.
 - `shard.override.yml` (not in git) points dependencies at local checkouts.
 
-The render and grid layers were copied from asekii, the base types and the screen
-model from termutil; fixes do not flow between them by themselves.
+The render and grid layers were copied from asekii, the base types, the screen
+model, the escape sequence parser and many handlers of `vt/` from termutil;
+fixes do not flow between them by themselves.

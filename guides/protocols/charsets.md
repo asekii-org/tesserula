@@ -47,7 +47,7 @@ term.charsets = saved
   of the character sets: the designations, `gl`, `gr` and the pending
   `single` shift. The rest of DECCIR is `cursor`, `page`, `pen`,
   `protected?`, `mode?(:origin)` and `wrap_pending?`.
-- In `tesserula-vt`, `<` designates the user-preferred supplemental set
+- In `tesserula/vt`, `<` designates the user-preferred supplemental set
   (DECAUPSS), DEC Supplemental by default.
 - `save_cursor` keeps the character sets too.
 

@@ -19,13 +19,13 @@ term.clear_cursors
 ```
 
 - *style* is a `CursorStyle`. `Default` takes the style of the cursor.
-  `tesserula-vt` maps kitty's shapes 1, 2, 3 and 29 to `SteadyBlock`,
+  `tesserula/vt` maps kitty's shapes 1, 2, 3 and 29 to `SteadyBlock`,
   `SteadyBar`, `SteadyUnderline` and `Default`.
 - `add_cursor` raises `IndexError` outside the screen.
 - Extra cursors stay on their cells when the text scrolls. They go away when
   the terminal resizes, switches between the main and the alternate screen,
   or resets.
 - kitty's color settings for extra cursors (30, 40) and its reports (100, 101)
-  are handled by `tesserula-vt`.
+  are handled by `tesserula/vt`.
 
 Back to [Protocols](../protocols.md).
