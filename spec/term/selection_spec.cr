@@ -88,6 +88,20 @@ describe Terminal do
       t.selected_text.should be_nil
     end
 
+    it "keeps a selection that reaches into blank rows the screen drops on shrinking" do
+      t = term(10, 5)
+      t.write("one\ntwo")
+      t.move_to(0, 0)
+      t.select(0, 1)
+      t.extend_selection(9, 4)
+      t.resize(10, 2)
+      t.selected_text.should eq "two"
+      t.resize(6, 1)
+      t.selected_text.should eq "two"
+      t.resize(10, 5)
+      t.selected_text.should eq "two"
+    end
+
     it "selects the same place of double width rows in a block" do
       t = term(12, 3)
       t.write("abcdefghijkl\nmnopqr")

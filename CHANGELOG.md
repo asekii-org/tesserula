@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.9.2] - 2026-12-21
+
+### Fixed
+
+- keep a selection when shrinking drops the blank rows it reaches
+
 ## [0.9.1] - 2026-12-21
 
 ### Fixed

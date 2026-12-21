@@ -1,5 +1,5 @@
 name: tesserula
-version: 0.9.1
+version: 0.9.2
 
 authors:
   - shpeckman
@@ -28,7 +28,7 @@ dependencies:
 development_dependencies:
   poltergeist:
     github: asekii-org/poltergeist
-    version: "~> 0.6.1"
+    version: "~> 0.7.1"
 
 libraries:
   freetype2: ">= 26.0"
