@@ -181,27 +181,29 @@ class Tesserula::VT::Emulator
     @terminal.copy_rect(rect(p, 0), p[6, 1] - 1, p[5, 1] - 1, from_page: p[4, 1] - 1, to_page: p[7, 1] - 1)
   end
 
-  # The flags of the SGR parameters DECCARA and DECRARA change.
+  # The flags of the SGR parameters DECRARA flips.
   private RECT_ATTRS = {1 => Attr::Bold, 4 => Attr::Underline, 5 => Attr::Blink, 7 => Attr::Reverse,
                         8 => Attr::Invisible}
   private RECT_ALL = Attr::Bold | Attr::Underline | Attr::Blink | Attr::Reverse | Attr::Invisible
-  # The flags each SGR parameter takes away with DECCARA.
-  private RECT_CLEAR = {0 => RECT_ALL | Attr::UL_MASK, 22 => Attr::Bold, 24 => Attr::UL_MASK, 25 => Attr::Blink,
-                        27 => Attr::Reverse, 28 => Attr::Invisible}
 
+  # DECCARA: SGR 0 takes away bold, underline, blink, reverse and invisible;
+  # every other SGR parameter changes the cells as it would the pen (kitty
+  # extends it so).
   private def deccara(p : Params) : Nil
-    set = Attr::None
-    clear = Attr::None
-    each_rect_attr(p) do |n|
-      if flags = RECT_CLEAR[n]?
-        clear |= flags
-        set &= ~flags
-      elsif flag = RECT_ATTRS[n]?
-        set |= flag
-        clear &= ~flag
+    last = Math.max(p.size, 5)
+    @terminal.restyle(rect(p, 0)) do |style|
+      i = 4
+      while i < last
+        if (p.raw(i) || 0) == 0
+          style = style.copy_with(attr: style.attr & ~(RECT_ALL | Attr::UL_MASK))
+          i += 1
+        else
+          style, step = sgr_step(style, p, i)
+          i += step
+        end
       end
+      style
     end
-    @terminal.change_attributes(rect(p, 0), set: set, clear: clear)
   end
 
   private def decrara(p : Params) : Nil

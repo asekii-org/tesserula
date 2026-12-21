@@ -237,16 +237,16 @@ module Tesserula
       touch
     end
 
-    # Returns whether `#change_attributes` and `#reverse_attributes` cover
-    # the text from the rectangle's first cell to its last, as it wraps,
-    # instead of the rectangle (DECSACE); the last cell may then lie left of the
-    # first, a width of 0 or less.
+    # Returns whether `#change_attributes`, `#restyle` and
+    # `#reverse_attributes` cover the text from the rectangle's first cell to
+    # its last, as it wraps, instead of the rectangle (DECSACE); the last cell
+    # may then lie left of the first, a width of 0 or less.
     def stream_attributes? : Bool
       @stream_attrs
     end
 
-    # Makes `#change_attributes` and `#reverse_attributes` cover the text
-    # (see `#stream_attributes?`).
+    # Makes `#change_attributes`, `#restyle` and `#reverse_attributes` cover
+    # the text (see `#stream_attributes?`).
     def stream_attributes=(on : Bool) : Bool
       @stream_attrs = on
     end
@@ -260,6 +260,19 @@ module Tesserula
       set &= RECT_ATTRS & ~clear
       set = set.with_underline(UnderlineStyle::Single) if set.underline? && set.underline_style.none?
       @screen.change_attrs(t, l, b, r, set, clear, Attr::None, @stream_attrs)
+      touch
+    end
+
+    # Gives each cell of *rect* the style the block returns for its own
+    # (DECCARA with any SGR, as kitty extends it); see `#stream_attributes?`.
+    #
+    # ```
+    # term.restyle(Tesserula::Terminal::Rect.new(0, 0, 10, 2)) { |style| style.copy_with(bg: 4_u32) }
+    # ```
+    def restyle(rect : Rect, & : Style -> Style) : Nil
+      return unless area = area(rect, @stream_attrs)
+      t, l, b, r = area
+      @screen.restyle(t, l, b, r, @stream_attrs) { |style| yield style }
       touch
     end
 

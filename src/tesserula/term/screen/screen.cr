@@ -941,6 +941,20 @@ module Tesserula
         end
       end
 
+      # Gives each cell of the area the style the block returns for its own.
+      def restyle(t : Int32, l : Int32, b : Int32, r : Int32, stream : Bool, &) : Nil
+        made = {} of Style => Style
+        each_span(t, l, b, r, stream) do |y, x0, x1|
+          row = ref(y)
+          page = row.page
+          (x0..Math.min(x1, cols - 1)).each do |x|
+            style = page.styles[row[x].style]
+            changed = made[style] ||= yield style
+            page.restyle(row.row, x, changed.default? ? 0_u16 : page.styles.intern(changed))
+          end
+        end
+      end
+
       # ---- cursor saving
 
       # DECSC.
