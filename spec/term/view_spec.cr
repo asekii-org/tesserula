@@ -712,10 +712,21 @@ describe Terminal::View do
     t.view_offset.should eq 0
     hand.view.run("previous_prompt").should be_true
     t.view_ref(0).flags.prompt?.should be_true
-    hand.view.run("previous_mark").should be_false
+    offset = t.view_offset
+    hand.view.run("previous_mark").should be_true # no mark: nothing moves
+    t.view_offset.should eq offset
     hand.view.run("copy_last_output").should be_true
     hand.copied.should eq ["out"]
     hand.view.run("nothing").should be_false
+  end
+
+  it "keeps the keys of jumps with nowhere to go from the program" do
+    hand = Hand.new(10, 3)
+    "jzg".each_char do |c|
+      hand.surface.key(Tesserula::KeyEvent.new(code: c.ord.to_u32, mods: Tesserula::Mods::Control | Tesserula::Mods::Shift))
+    end
+    hand.keys.should be_empty
+    hand.typed.should be_empty
   end
 
   describe "selecting" do

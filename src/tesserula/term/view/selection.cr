@@ -81,8 +81,9 @@ class Tesserula::Terminal::View
   end
 
   # Runs the action `terminal.`*name* of `ACTIONS` on this view, *count* times
-  # for the `COUNTED` ones; returns false for an unknown *name*, a count below
-  # 1, and when there is nothing to copy or no prompt or mark to scroll to.
+  # for the `COUNTED` ones; returns false for an unknown *name* and a count
+  # below 1. Jumps with no prompt or mark to go to, and copies with nothing to
+  # copy, do nothing.
   #
   # ```
   # view.run("scroll_page_up", 2)
@@ -103,14 +104,12 @@ class Tesserula::Terminal::View
     when "scroll_page_down" then t.scroll_view((1 - t.rows) * count)
     when "scroll_top"       then t.scroll_view(t.history_size)
     when "scroll_bottom"    then t.scroll_to_bottom
-    when "previous_prompt"  then return t.scroll_to_prompt(-1)
-    when "next_prompt"      then return t.scroll_to_prompt(1)
-    when "previous_mark"    then return t.scroll_to_mark(-1)
-    when "next_mark"        then return t.scroll_to_mark(1)
-    when "copy_last_output"
-      return false unless text = t.last_command_output
-      @region.surface.copy(text)
-    else return false
+    when "previous_prompt"  then t.scroll_to_prompt(-1)
+    when "next_prompt"      then t.scroll_to_prompt(1)
+    when "previous_mark"    then t.scroll_to_mark(-1)
+    when "next_mark"        then t.scroll_to_mark(1)
+    when "copy_last_output" then t.last_command_output.try { |text| @region.surface.copy(text) }
+    else                         return false
     end
     true
   end
