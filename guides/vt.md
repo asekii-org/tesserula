@@ -33,10 +33,12 @@ window.run
   `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the emulator's `Options#name`
   and `#version`, and `TERM_FEATURES`.
 - `close` stops the program.
+- Programs that ask for focus reports (mode 1004) get the region's focus
+  while the window has it, and the window's.
 - `connect` mirrors a program that runs elsewhere, such as on a server: feed
   what it writes to `receive`, set its size with `mirror_size`; keys, text,
-  pastes, the mouse and focus go to the input block, replies to queries are
-  dropped. Show what came before with a capture (see below) fed to `receive`.
+  pastes, the mouse and the window's focus go to the input block (the region's
+  focus is the server's to report), replies to queries are dropped. Show what came before with a capture (see below) fed to `receive`.
 - `hand_off` and `adopt` keep the program over an `exec` (see
   [Programs](programs.md)).
 - tmux in control mode (`tmux -CC`) shows its panes over the view, laid out

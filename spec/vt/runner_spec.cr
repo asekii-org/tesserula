@@ -168,6 +168,27 @@ describe Tesserula::VT::Runner do
     input.size.should eq 1
   end
 
+  it "reports the focus of the region while the window has it, and the window's" do
+    surface, runner = rig
+    other = surface.root.add("other", 0, 0, 1, 1, focusable: true)
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e[?1004h")
+    other.focus
+    surface.root.focus
+    sent.should eq ["\e[O", "\e[I"]
+    surface.active = false
+    surface.active = true
+    sent.should eq ["\e[O", "\e[I", "\e[O", "\e[I"]
+    runner.connect(->(bytes : Bytes) { sent << String.new(bytes); nil }, ->(c : Int32, r : Int32) { })
+    sent.clear
+    other.focus
+    surface.root.focus
+    sent.should be_empty
+    surface.active = false
+    sent.should eq ["\e[O"]
+  end
+
   it "reports whether the window is iconified and the screen's size" do
     surface = Tesserula::Grid::Surface.new(20, 6)
     runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))

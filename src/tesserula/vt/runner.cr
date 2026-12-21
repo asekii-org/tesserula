@@ -203,6 +203,10 @@ module Tesserula::VT
     end
 
     # Sends what the emulator says to the program.
+    private def focus(focused : Bool) : Nil
+      @emulator.focused = focused unless @tmux_panes
+    end
+
     private def answer(bytes : Bytes) : Nil
       if input = @remote_input
         input.call(bytes) unless @receiving
@@ -231,8 +235,12 @@ module Tesserula::VT
         @emulator.paste(ev.text)
         ev.stop
       end
-      hear(Grid::Event::Focus) { @emulator.focused = true unless @tmux_panes }
-      hear(Grid::Event::Blur) { @emulator.focused = false unless @tmux_panes }
+      # A mirror's server reports the region's focus itself; the window's
+      # only this side knows.
+      hear(Grid::Event::Focus) { focus(true) if @view.region.surface.active? && !connected? }
+      hear(Grid::Event::Blur) { focus(false) if @view.region.surface.active? && !connected? }
+      hear(Grid::Event::Activate) { focus(true) }
+      hear(Grid::Event::Deactivate) { focus(false) }
       hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
       hear(Grid::Event::Release, first: true) { |ev| released(ev) }
       hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
