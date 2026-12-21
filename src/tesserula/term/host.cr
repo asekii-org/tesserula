@@ -47,21 +47,19 @@ module Tesserula
     @statuses = {} of String => ProgramStatus
     @user_vars = {} of String => String
 
-    # Sets the title (OSC 2). Emits `Event::Title`.
+    # Sets the title (OSC 2). Emits `Event::Title`, also when the title stays
+    # the same: a program may set it again for the host to act on.
     def title=(text : String) : String
-      unless text == @title
-        @title = text
-        emit Event::Title.new(text)
-      end
+      @title = text
+      emit Event::Title.new(text)
       text
     end
 
-    # Sets the icon title (OSC 1). Emits `Event::IconTitle`.
+    # Sets the icon title (OSC 1). Emits `Event::IconTitle`, also when it
+    # stays the same.
     def icon_title=(text : String) : String
-      unless text == @icon_title
-        @icon_title = text
-        emit Event::IconTitle.new(text)
-      end
+      @icon_title = text
+      emit Event::IconTitle.new(text)
       text
     end
 
@@ -88,8 +86,8 @@ module Tesserula
     # empty.
     def pop_title(*, title : Bool = true, icon : Bool = true) : Nil
       return unless saved = @titles.pop?
-      saved[0].try { |text| self.title = text } if title
-      saved[1].try { |text| self.icon_title = text } if icon
+      saved[0].try { |text| self.title = text unless text == @title } if title
+      saved[1].try { |text| self.icon_title = text unless text == @icon_title } if icon
     end
 
     # Rings the bell (BEL). Emits `Event::Bell`.
