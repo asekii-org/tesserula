@@ -93,8 +93,8 @@ describe Terminal do
       term.text({2, 1}, {1, 2}).should eq "\ngh"
       term.text({0, -1}, {9, 0}).should eq "0\nabcd"
       term.text({2, 0}, {2, 0}).should eq "c"
-      expect_raises(IndexError) { term.text({0, -2}, {0, 0}) }
-      expect_raises(IndexError) { term.text({0, 0}, {0, 3}) }
+      term.text({0, -9}, {0, 0}).should eq "0\na"
+      term.text({0, 2}, {9, 9}).should eq "gh"
     end
 
     it "writes with a pen and puts the old one back" do
