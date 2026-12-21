@@ -44,5 +44,11 @@ term.restore_modes(:autowrap)
 - Mouse, keyboard, paste and focus modes belong to the program that reads the
   input, so they are not here. `tesserula/vt` keeps them in its own
   `Emulator::Mode`.
+- `input_method = false` keeps the input method out of keys typed while the
+  terminal has the focus, for programs where keys are commands, such as vim
+  in normal mode. `tesserula/vt` reads it as mode ?737769 (foot) and its alias
+  ?8441 (RLogin). It emits `Event::InputMethod`; a `View` passes it to its
+  region, and `Window` turns the input method off while that region has the
+  focus.
 
 Back to [Protocols](../protocols.md).

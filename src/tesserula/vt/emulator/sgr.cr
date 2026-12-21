@@ -42,49 +42,56 @@ class Tesserula::VT::Emulator
     end
     i = 0
     while i < p.size
-      subs = 0
-      while p.sub?(i + subs + 1)
-        subs += 1
-      end
-      step = subs + 1
-      n = p.raw(i) || 0
-      case n
-      when 0 then style = Terminal::Style::DEFAULT
-      when 4
-        kind = subs > 0 ? (p.raw(i + 1) || 1) : 1
-        kind = 1 unless 0 <= kind <= 5
-        style = style.copy_with(attr: style.attr.with_underline(UnderlineStyle.new(kind.to_u8)))
-      when 21       then style = style.copy_with(attr: style.attr.with_underline(UnderlineStyle::Double))
-      when 30..37   then style = style.copy_with(fg: (n - 30).to_u32)
-      when 39       then style = style.copy_with(fg: Palette::FOREGROUND)
-      when 40..47   then style = style.copy_with(bg: (n - 40).to_u32)
-      when 49       then style = style.copy_with(bg: Palette::BACKGROUND)
-      when 53       then style = style.copy_with(overline: true)
-      when 55       then style = style.copy_with(overline: false)
-      when 59       then style = style.copy_with(ul: Palette::UNSET)
-      when 90..97   then style = style.copy_with(fg: (n - 90 + 8).to_u32)
-      when 100..107 then style = style.copy_with(bg: (n - 100 + 8).to_u32)
-      when 38, 48, 58
-        color, used = extended_color(p, i, subs)
-        # Colors given with `;` take the parameters after them.
-        step = used + 1 if subs == 0
-        if color
-          style = case n
-                  when 38 then style.copy_with(fg: color)
-                  when 48 then style.copy_with(bg: color)
-                  else         style.copy_with(ul: color)
-                  end
-        end
-      else
-        if f = SGR_ON[n]?
-          style = style.copy_with(attr: style.attr | f)
-        elsif f = SGR_OFF[n]?
-          style = style.copy_with(attr: style.attr & ~f)
-        end
-      end
+      style, step = sgr_step(style, p, i)
       i += step
     end
     self.style = style
+  end
+
+  # *style* changed by the SGR parameter at *i* of *p* (with its
+  # subparameters and the colors after it), and how many parameters it took.
+  private def sgr_step(style : Terminal::Style, p : Params, i : Int32) : {Terminal::Style, Int32}
+    subs = 0
+    while p.sub?(i + subs + 1)
+      subs += 1
+    end
+    step = subs + 1
+    n = p.raw(i) || 0
+    case n
+    when 0 then style = Terminal::Style::DEFAULT
+    when 4
+      kind = subs > 0 ? (p.raw(i + 1) || 1) : 1
+      kind = 1 unless 0 <= kind <= 5
+      style = style.copy_with(attr: style.attr.with_underline(UnderlineStyle.new(kind.to_u8)))
+    when 21       then style = style.copy_with(attr: style.attr.with_underline(UnderlineStyle::Double))
+    when 30..37   then style = style.copy_with(fg: (n - 30).to_u32)
+    when 39       then style = style.copy_with(fg: Palette::FOREGROUND)
+    when 40..47   then style = style.copy_with(bg: (n - 40).to_u32)
+    when 49       then style = style.copy_with(bg: Palette::BACKGROUND)
+    when 53       then style = style.copy_with(overline: true)
+    when 55       then style = style.copy_with(overline: false)
+    when 59       then style = style.copy_with(ul: Palette::UNSET)
+    when 90..97   then style = style.copy_with(fg: (n - 90 + 8).to_u32)
+    when 100..107 then style = style.copy_with(bg: (n - 100 + 8).to_u32)
+    when 38, 48, 58
+      color, used = extended_color(p, i, subs)
+      # Colors given with `;` take the parameters after them.
+      step = used + 1 if subs == 0
+      if color
+        style = case n
+                when 38 then style.copy_with(fg: color)
+                when 48 then style.copy_with(bg: color)
+                else         style.copy_with(ul: color)
+                end
+      end
+    else
+      if f = SGR_ON[n]?
+        style = style.copy_with(attr: style.attr | f)
+      elsif f = SGR_OFF[n]?
+        style = style.copy_with(attr: style.attr & ~f)
+      end
+    end
+    {style, step}
   end
 
   # The color of the 38, 48 or 58 at *i*: `5;n`, `2;r;g;b` or the same
@@ -110,36 +117,6 @@ class Tesserula::VT::Emulator
 
   # Writes the SGR parameters of *style* (DECRQSS).
   private def sgr_params(io : IO, style : Terminal::Style) : Nil
-    io << '0'
-    a = style.attr
-    io << ";1" if a.bold?
-    io << ";2" if a.faint?
-    io << ";3" if a.italic?
-    case a.underline_style
-    when .none?
-    when .single? then io << ";4"
-    when .double? then io << ";21"
-    else               io << ";4:" << a.underline_style.value
-    end
-    io << ";5" if a.blink?
-    io << ";7" if a.reverse?
-    io << ";8" if a.invisible?
-    io << ";9" if a.struck?
-    io << ";53" if style.overline
-    sgr_color(io, style.fg, 30, 38) unless style.fg == Palette::FOREGROUND
-    sgr_color(io, style.bg, 40, 48) unless style.bg == Palette::BACKGROUND
-    sgr_color(io, style.ul, -1, 58) unless style.ul == Palette::UNSET
-  end
-
-  private def sgr_color(io : IO, c : UInt32, base : Int32, ext : Int32) : Nil
-    if TrueColor.true?(c)
-      io << ';' << ext << ":2::" << ((c >> 16) & 0xff) << ':' << ((c >> 8) & 0xff) << ':' << (c & 0xff)
-    elsif c < 8 && base > 0
-      io << ';' << base + c
-    elsif c < 16 && base > 0
-      io << ';' << base + 60 + c - 8
-    else
-      io << ';' << ext << ":5:" << c
-    end
+    style.sgr(io)
   end
 end

@@ -13,6 +13,8 @@ the screen. The calls are methods of `Terminal` unless said otherwise.
 | kitty, delete (`a=d`)            | `APC G a=d,d=i,i=ID ST`                | `image_store.remove { }`, `release`, `delete`, `clear` |
 | kitty, frames (`a=f`, `a=c`)     | `APC G a=f,i=ID,… ; BASE64 ST`         | `Image#add_frame`, `#draw`, `#copy`, `#set_gap` |
 | kitty, animation (`a=a`)         | `APC G a=a,i=ID,s=3,v=LOOPS ST`        | `Image#play`, `#stop`, `#show`, `#loops=`    |
+| kitty, indexed colors (`f=8`, `f=16`) | `APC G a=T,f=16,s=W,v=H ; BASE64 ST` | `Image.indexed(w, h, indexes, alpha:)`       |
+| kitty, read (`a=r`)              | `APC G a=r,i=ID ; TOKEN ST`            | `Emulator#give_read_token`                   |
 | sixel                            | `DCS P1 ; P2 ; P3 q DATA ST`           | `place_image(image, cursor: …)`              |
 | OSC 1337 File                    | `OSC 1337 ; File=inline=1;width=…:BASE64 ST` | `place_image(image, cols:, rows:, contain:)` |
 
@@ -54,6 +56,10 @@ store.delete(1)                     # forgets it and removes what shows it
 store.clear
 ```
 
+- An indexed image holds palette indices; a terminal draws it in its colors when
+  it places it and again when they change. It has no animation.
+- The read action answers only a program given a token with
+  `give_read_token`: the token reads every image of the terminal.
 - Placing again with the same nonzero placement id moves the placement.
   Storing another image under an id removes everything that showed the old one.
 - `virtual?(id, 0)` returns the image's first virtual placement.

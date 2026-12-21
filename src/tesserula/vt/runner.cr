@@ -1,6 +1,7 @@
 require "../../tesserula"
 require "../program"
 require "../vt"
+require "./runner/tmux_panes"
 
 module Tesserula::VT
   # Runs a program in a `Terminal::View`: what the program writes is read as
@@ -35,6 +36,9 @@ module Tesserula::VT
     # (OSC 7577), nil when the runner takes no reports. Set it before
     # `#start`: the program then gets `OSC7577_TOKEN` to sign them with.
     property resume : Resume::Records?
+    # Returns the panes of the tmux control mode session running in the
+    # program, shown over the view; nil when none runs.
+    getter tmux_panes : TmuxPanes?
 
     # The buttons whose press went to the program, a bit each.
     @reported = 0
@@ -44,6 +48,8 @@ module Tesserula::VT
     # program offering drags began at (nil: none, or the gesture began).
     @drop : Grid::DropOffer?
     @drag_from : {Int32, Int32}?
+    # The action the target of a drag out chose last.
+    @drag_chosen = DragAction::None
     @on_theme : Proc(Grid::Theme, Nil)?
     @closed = false
 
@@ -56,6 +62,7 @@ module Tesserula::VT
       @emulator.on_signal_key { |byte| @program.pty.signal_for_key(byte) }
       @emulator.on_drag { |ev| dragged(ev) }
       @emulator.on_activation { |id| activate(id) }
+      @emulator.on_tmux { |ev| tmux_changed(ev) }
       # A file of another machine cannot be fetched here.
       @emulator.on_open_url { |request| !request.remote && @view.open_link(request.url) }
       @emulator.on_resume do |pid, argv, cwd|
@@ -74,6 +81,7 @@ module Tesserula::VT
         @pump_timer.try(&.cancel)
         @pump_timer = nil
         @emulator.file_transfer.try(&.close)
+        end_tmux
       end
       listen
     end
@@ -106,6 +114,7 @@ module Tesserula::VT
       @emulator.file_transfer.try(&.close)
       @drop = nil
       @drag_from = nil
+      end_tmux
       @on_theme.try { |block| surface.off_theme(block) }
       @on_theme = nil
     end
@@ -121,15 +130,17 @@ module Tesserula::VT
     private def listen : Nil
       hear(Grid::Event::Input) { |ev| typed(ev) }
       hear(Grid::Event::Text) do |ev|
+        next if @tmux_panes
         @emulator.text(ev.text)
         ev.stop
       end
       hear(Grid::Event::Paste) do |ev|
+        next if @tmux_panes
         @emulator.paste(ev.text)
         ev.stop
       end
-      hear(Grid::Event::Focus) { @emulator.focused = true }
-      hear(Grid::Event::Blur) { @emulator.focused = false }
+      hear(Grid::Event::Focus) { @emulator.focused = true unless @tmux_panes }
+      hear(Grid::Event::Blur) { @emulator.focused = false unless @tmux_panes }
       hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
       hear(Grid::Event::Release, first: true) { |ev| released(ev) }
       hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
@@ -146,7 +157,10 @@ module Tesserula::VT
       @view.region.on(T, first: first) { |ev| block.call(ev) unless @closed }
     end
 
+    # While tmux shows panes, what the program reads is tmux's control
+    # channel: input goes to the panes alone.
     private def typed(ev : Grid::Event::Input) : Nil
+      return if @tmux_panes
       return unless @emulator.key(ev.key)
       ev.stop
       @view.terminal.scroll_to_bottom unless ev.key.action.release?
@@ -154,7 +168,7 @@ module Tesserula::VT
 
     # Whether the mouse with *mods* goes to the program rather than the view.
     private def reports?(mods : Mods) : Bool
-      @emulator.mouse_tracking? && !@view.copying? && !@view.searching? &&
+      @tmux_panes.nil? && @emulator.mouse_tracking? && !@view.copying? && !@view.searching? &&
         (@emulator.shift_to_program? || !mods.shift?)
     end
 
@@ -207,7 +221,10 @@ module Tesserula::VT
       return if @emulator.mouse_tracking? && !tracking
       rows = ev.precise? || tracking ? ev.dy : ev.dy * @view.wheel_rows
       col, row, pixel = place(ev)
-      return unless @emulator.mouse_scroll(col, row, ev.dx, rows, ev.mods, pixel)
+      d = ev.detail
+      return unless @emulator.mouse_scroll(col, row, ev.dx, rows, ev.mods, pixel, wheel: !ev.precise?,
+                      source: ScrollSource.new(d.source.value), phase: ScrollPhase.new(d.phase.value),
+                      momentum: d.momentum?, inverted: d.inverted?)
       ev.claim
       ev.stop
     end
@@ -270,6 +287,7 @@ module Tesserula::VT
         @drop.try(&.finish(grid_action(ev.action)))
         @drop = nil
       in DragStart
+        @drag_chosen = DragAction::None
         ok = surface.offer_drag(ev.mimes, grid_action(ev.actions)) { |u| drag_update(u) }
         @emulator.drag_started(ok)
       end
@@ -278,10 +296,15 @@ module Tesserula::VT
     # Passes what happens to the program's drag on to it.
     private def drag_update(u : Grid::DragUpdate) : Nil
       case u.status
-      in .target?    then @emulator.drag_target(u.mime)
-      in .action?    then @emulator.drag_action(vt_action(u.action))
-      in .dropped?   then @emulator.drag_dropped
-      in .finished?  then @emulator.drag_finished(false)
+      in .target? then @emulator.drag_target(u.mime)
+      in .action?
+        @drag_chosen = vt_action(u.action)
+        @emulator.drag_action(@drag_chosen)
+      in .dropped? then @emulator.drag_dropped
+      in .finished?
+        # Wayland's dnd_finished: the target took the data with the action
+        # negotiated last.
+        @emulator.drag_finished(false, @drag_chosen)
       in .cancelled? then @emulator.drag_finished(true)
       in .request?
         return unless req = u.request
@@ -322,6 +345,29 @@ module Tesserula::VT
       @hold_timer.try(&.cancel)
       @hold_timer = nil
       @emulator.feed("\e[?2026l")
+    end
+
+    # Shows the panes of tmux control mode while it runs.
+    private def tmux_changed(ev : TmuxEvent) : Nil
+      return if @closed
+      case ev
+      in .started?
+        return unless session = @emulator.tmux
+        panes = @tmux_panes = TmuxPanes.new(@view, session)
+        panes.focus if @view.region.focused?
+      in .changed?
+        @tmux_panes.try(&.update)
+      in .ended?
+        end_tmux
+      end
+    end
+
+    private def end_tmux : Nil
+      return unless panes = @tmux_panes
+      @tmux_panes = nil
+      focused = panes.region.focused? || panes.shown.any? { |id| panes.view?(id).try(&.region.focused?) }
+      panes.close
+      @view.region.focus if focused
     end
 
     # Asks the window for the XDG activation token the program wants.

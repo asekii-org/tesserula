@@ -28,5 +28,8 @@ end
   another terminal line.
 - `verdict` rebuilds the command from `Resume::Rules`; see
   [Programs](../programs.md).
+- A program written in Crystal builds signed reports with
+  `VT::Report.resume(argv, token, cwd: dir)` and `VT::Report.clear_resume`
+  (`require "tesserula/vt/report"`); `VT::Report.token` reads `OSC7577_TOKEN`.
 
 Back to [Protocols](../protocols.md).

@@ -13,6 +13,7 @@ the region's handlers.
 | `terminal.select_all` | `ctrl+shift+a`     | selects the history and the screen               |
 | `terminal.search`     | `ctrl+shift+f`     | opens the search prompt                          |
 | `terminal.copy_mode`  | `ctrl+shift+space` | selects with the keyboard                        |
+| `terminal.hints`      | `ctrl+shift+e`     | labels links, paths and hashes to open or copy   |
 
 Keys you bound on the surface before making the view stay yours. Run an action
 with `surface.perform("terminal.copy")`.
@@ -66,6 +67,13 @@ term.clear_search
 same from code. While the prompt or copy mode is open, keys and text do not reach
 your handlers.
 
+## Hints
+
+`terminal.hints` (or `view.start_hints`) labels the hyperlinks, URLs, paths and
+git hashes on the screen, the nearest the bottom first. Typing a label opens
+its link through `on_link`, or copies the text; in capitals it copies. Escape
+ends it, Backspace takes back a key. `view.hints` lists what shows.
+
 ## Scrolling
 
 ```crystal
@@ -84,7 +92,24 @@ view.on_link { |link| puts link.uri }
 view.link_at(3, 0)
 ```
 
-`Window#serve` opens them in the desktop's program.
+`Window#serve` opens them in the desktop's program. While a handler takes
+links, the link under the pointer is underlined (twice where it already is)
+and the pointer is a hand.
+
+## Badge
+
+`term.badge = "\\(user.branch)"` shows the badge, its variables filled in,
+faint over the top right; see [User variables and badge](protocols/user_vars.md).
+
+## Progress
+
+The progress a program reports (`report_status`, OSC 7501 or OSC 9;4) shows as a
+line along the top; see [Program status](protocols/program_status.md).
+
+## Remote and root output
+
+Rows output over ssh or with sudo, as programs mark them (OSC 3008), get a
+blue or red tint; see [Contexts](protocols/contexts.md).
 
 ## Looks
 

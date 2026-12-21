@@ -6,12 +6,39 @@ end
 
 describe VT::Emulator do
   describe "prompt clicks (OSC 133 A click_events)" do
-    it "sends nothing unless the shell asked" do
+    it "sends nothing outside a prompt" do
       t = term(20, 5)
-      t.feed("\e]133;A\a$ ")
+      t.feed("$ ")
       t.take_output
       t.click_prompt(4, 0).should be_false
+      t.feed("\r\n\e]133;A\a$ ")
+      t.click_prompt(0, 0).should be_false
       t.take_output.should be_empty
+    end
+
+    it "moves the cursor with arrow keys unless the shell takes clicks" do
+      t = term(10, 5)
+      t.feed("\e]133;A\a$ echo 漢x\r\nab")
+      t.take_output
+      t.click_prompt(2, 0).should be_true
+      String.new(t.take_output).should eq "\e[D" * 9
+      t.feed("\e[?1h")
+      t.click_prompt(8, 0)
+      String.new(t.take_output).should eq "\eOD" * 3
+      t.feed("\e[1;3H")
+      t.click_prompt(1, 1).should be_true
+      String.new(t.take_output).should eq "\eOC" * 8
+    end
+
+    it "moves the cursor with the special keys of special_key=1" do
+      t = term(10, 5)
+      t.feed("\e]133;A;special_key=1\a$ ab")
+      t.take_output
+      t.click_prompt(2, 0).should be_true
+      String.new(t.take_output).should eq "\e[1;1u" * 2
+      t.feed("\e[1;3H")
+      t.click_prompt(4, 0).should be_true
+      String.new(t.take_output).should eq "\e[1u" * 2
     end
 
     it "sends a left press with the screen row (click_events=1)" do
@@ -52,10 +79,40 @@ describe VT::Emulator do
     it "forgets click_events at a prompt without it" do
       t = term(20, 5)
       t.feed("\e]133;A;click_events=1\a$ \r\n\e]133;A\a$ ")
-      t.click_prompt(0, 1).should be_false
+      t.take_output
+      t.click_prompt(0, 1).should be_true
+      String.new(t.take_output).should eq "\e[D\e[D"
     end
 
-    pending "marks prompt lines (OSC 133 P) and keeps secondary prompts in captures"
+    it "marks prompt lines (OSC 133 P) and keeps secondary prompts in captures" do
+      t = term(20, 5)
+      t.feed("\e]133;A;click_events=1\a$ a\r\n\e]133;P;k=c\a> b")
+      t.take_output
+      t.click_prompt(0, 1).should be_true
+      t.capture.should contain "\e]133;A;k=s\e\\"
+      t.capture.should contain "\e]133;A;click_events=1\e\\"
+    end
+  end
+
+  describe "prompts drawn again (OSC 133 A redraw)" do
+    it "blanks the prompt on resize unless redraw=0" do
+      t = term(10, 4)
+      t.feed("out\r\n\e]133;A\a$ a long line")
+      t.resize(6, 4)
+      lines(t).should eq ["out", "", "", ""]
+      t.cursor[1].should be < 4
+      t = term(10, 4)
+      t.feed("out\r\n\e]133;A;redraw=0\a$ a long line")
+      t.resize(6, 4)
+      t.text.should eq "out\n$ a long line"
+    end
+
+    it "keeps the output of a command" do
+      t = term(10, 4)
+      t.feed("\e]133;A\a$ ls\r\n\e]133;C\afile")
+      t.resize(6, 4)
+      t.text.should eq "$ ls\nfile"
+    end
   end
 
   describe "command lines in OSC 133 C" do

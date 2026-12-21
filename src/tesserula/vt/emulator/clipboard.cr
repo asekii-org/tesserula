@@ -1,6 +1,41 @@
 require "base64"
 require "random/secure"
 
+module Tesserula::VT
+  # Returns a program's request to read the clipboard, which the host allows
+  # or denies (`Emulator#on_clipboard_ask`) once, now or later.
+  class ClipboardAsk
+    # Returns the name the program gives itself, nil without one; only a
+    # named request can be allowed for good.
+    getter name : String?
+    # Returns the MIME types it wants; `"."` is the list of types.
+    getter mimes : Array(String)
+    getter target : Terminal::ClipboardTarget
+    @answered = false
+
+    # :nodoc:
+    def initialize(@name, @mimes, @target, &@answer : Bool, Bool ->)
+    end
+
+    # Lets the program read; with *always*, also its later requests under
+    # the same name and password, as long as the emulator lives.
+    def allow(always : Bool = false) : Nil
+      answer(true, always && !@name.nil?)
+    end
+
+    # Refuses the request.
+    def deny : Nil
+      answer(false, false)
+    end
+
+    private def answer(allowed : Bool, always : Bool) : Nil
+      return if @answered
+      @answered = true
+      @answer.call(allowed, always)
+    end
+  end
+end
+
 class Tesserula::VT::Emulator
   # The MIME type that asks for the list of types (OSC 5522).
   private TARGETS_MIME = "."
@@ -12,6 +47,8 @@ class Tesserula::VT::Emulator
   private CLIPBOARD_LIMIT = 64 * 1024 * 1024
   # The most one-time passwords of pastes kept.
   private PASTE_GRANTS = 8
+  # The most passwords the host allowed for good kept.
+  private CLIPBOARD_GRANTS = 16
 
   # A read request: what it wants, from where, and how it names itself.
   private record ClipboardRead, mimes : Array(String), target : Terminal::ClipboardTarget, id : String, password : String
@@ -31,6 +68,17 @@ class Tesserula::VT::Emulator
   @clipboard_write : ClipboardWrite? = nil
   # One-time passwords of paste events, with the text pasted.
   @paste_grants = {} of String => String
+  # Names and passwords the host allowed to read for good.
+  @clipboard_grants = Set({String, String}).new
+  @clipboard_ask : Proc(ClipboardAsk, Nil)? = nil
+
+  # Calls *block* with each request to read the clipboard that neither
+  # `Options#read_clipboard` nor an earlier answer allows. Requests named
+  # with a password (OSC 5522 `name`, `pw`) can be allowed for good. Without
+  # a handler such requests are refused.
+  def on_clipboard_ask(&block : ClipboardAsk ->) : Nil
+    @clipboard_ask = block
+  end
 
   # OSC 5522 (kitty clipboard): `metadata[;payload]`, metadata `key=value`
   # records joined by `:`. Reads need `Options#read_clipboard`, or the
@@ -71,11 +119,25 @@ class Tesserula::VT::Emulator
   private def clipboard_read(m : Hash(String, String), payload : String) : Nil
     return unless mimes = decode_words(payload)
     read = ClipboardRead.new(mimes, clipboard_target(m), sanitize_id(m["id"]? || ""), m["pw"]? || "")
+    name = m["name"]?.try { |n| n.empty? || read.password.empty? ? nil : n }
     if text = @paste_grants.delete(read.password)
       granted_read(read, text)
-    elsif @options.read_clipboard
+    elsif @options.read_clipboard || (name && @clipboard_grants.includes?({name, read.password}))
       read_response(read, "OK")
       read_next(read, 0)
+    elsif handler = @clipboard_ask
+      handler.call(ClipboardAsk.new(name, read.mimes, read.target) do |allowed, always|
+        if always && name && @clipboard_grants.size < CLIPBOARD_GRANTS
+          @clipboard_grants << {name, read.password}
+        end
+        if allowed
+          read_response(read, "OK")
+          read_next(read, 0)
+        else
+          read_response(read, "EPERM")
+        end
+        flush
+      end)
     else
       read_response(read, "EPERM")
     end
@@ -208,5 +270,6 @@ class Tesserula::VT::Emulator
   private def reset_clipboard : Nil
     @clipboard_write = nil
     @paste_grants.clear
+    @clipboard_grants.clear
   end
 end

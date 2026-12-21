@@ -107,6 +107,25 @@ describe "kitty extensions" do
       out.should match /\e\[>4:\d+;1;1;0;0;0;1;\d+:\d+;0;16:1;2;0;0;0M\z/
     end
 
+    it "reports wheel units, the device, the phase and the flags" do
+      t = term
+      t.cell_pixels = {8, 16}
+      t.feed("\e[?1000h\e[?5523h")
+      tail = -> { String.new(t.take_output).match(/;\d+:\d+((?:;[\d:]+){6})M\z/).not_nil![1] }
+      t.mouse_scroll(0, 0, 0.0, 0.25, pixel: {0, 0}, wheel: true, source: VT::ScrollSource::Wheel)
+      tail.call.should eq ";0;30;1;1;0;0"
+      t.mouse_scroll(0, 0, 0.0, 0.0, pixel: {0, 0}, source: VT::ScrollSource::Finger, phase: VT::ScrollPhase::Began)
+      tail.call.should eq ";0;0;2;2;1;0"
+      # Less than a pixel in the same phase waits.
+      t.mouse_scroll(0, 0, 0.0, 0.01, pixel: {0, 0}, source: VT::ScrollSource::Finger, phase: VT::ScrollPhase::Continued)
+      tail.call.should eq ";0;0;2;2;2;0"
+      t.mouse_scroll(0, 0, 0.0, 0.01, pixel: {0, 0}, source: VT::ScrollSource::Finger, phase: VT::ScrollPhase::Continued)
+      t.take_output.should be_empty
+      t.mouse_scroll(0, 0, 0.0, -2.0, pixel: {0, 0}, source: VT::ScrollSource::Finger, phase: VT::ScrollPhase::Began,
+        momentum: true, inverted: true)
+      tail.call.should eq ";0;31:1;2;2;1;3"
+    end
+
     it "writes negative positions as sub-parameters" do
       t = term
       t.feed("\e[?1000h\e[?5523h")

@@ -295,6 +295,8 @@ module Tesserula
     @pointer_colors : Grid::PointerColors? = nil
     @suspended = false
     @tiled = false
+    # Whether the input method is on, as last told the compositor.
+    @text_input = true
     # The minimum size or dock thickness last asked for, in logical pixels.
     @extent = {0, 0}
 
@@ -400,7 +402,7 @@ module Tesserula
       hook(embed)
       @surface.synchronize { @surface.detachable = Grid::Detach::Popup | Grid::Detach::Subsurface }
       add_actions
-      @native.text_input = true
+      @native.text_input = @text_input = true
       embed.resize(@native.pixel_width, @native.pixel_height, @native.scale)
       fit_extent(embed)
       until @closed.get || @native.should_close?
@@ -415,6 +417,8 @@ module Tesserula
         else
           embed.update
           place_text_cursor(embed)
+          input_method = embed.input_method?
+          @native.text_input = @text_input = input_method unless input_method == @text_input
         end
         break if @closed.get || @native.should_close?
         @native.wait_events(wait(embed))
@@ -1059,7 +1063,9 @@ module Tesserula
         # only lets a terminal glide on.
         dx, dy = event.dx, event.dy
         ended = event.phase.ended?
-        return if dx == 0 && dy == 0 && !ended
+        # Events that only change the phase go on for programs that follow
+        # gestures.
+        return if dx == 0 && dy == 0 && (event.phase.none? || event.phase.continued?)
         if event.unit.wheel?
           dx /= 120
           dy /= 120
@@ -1067,8 +1073,10 @@ module Tesserula
           dx *= scale / embed.cell_width
           dy *= scale / embed.cell_height
         end
+        detail = Grid::ScrollDetail.new(Grid::ScrollSource.new(event.source.value),
+          Grid::ScrollPhase.new(event.phase.value), event.momentum?, event.inverted?)
         embed.scroll(x + event.x * scale, y + event.y * scale, dx, dy, mods(event.mods),
-          precise: !event.unit.wheel?, ended: ended)
+          precise: !event.unit.wheel?, ended: ended, detail: detail)
       end
     end
 

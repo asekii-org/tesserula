@@ -168,10 +168,17 @@ class Tesserula::VT::Emulator
     dnd_send("t=e:x=3")
   end
 
-  # Tells the program its drag is over, *cancelled* or not.
-  def drag_finished(cancelled : Bool) : Nil
+  # Tells the program its drag is over, *cancelled* or not, and the action
+  # the target confirmed it *performed* when the windowing system says
+  # (`DragAction::None`: it failed); programs delete what they dragged only
+  # after a confirmed move.
+  def drag_finished(cancelled : Bool, performed : DragAction? = nil) : Nil
     return unless (drag = @drag_out) && drag.started?
-    dnd_send("t=e:x=4:y=#{cancelled ? 1 : 0}")
+    done = ""
+    if !cancelled && (action = performed)
+      done = ":o=#{action.move? ? 2 : action.copy? ? 1 : 0}"
+    end
+    dnd_send("t=e:x=4:y=#{cancelled ? 1 : 0}#{done}")
     drag_abort
   end
 
@@ -182,7 +189,9 @@ class Tesserula::VT::Emulator
     index = drag.try &.mimes.index(mime)
     return block.call(nil) unless drag && drag.started? && index
     if drag.present.includes?(index)
-      return block.call(drag.presend[index].to_slice)
+      data = drag.presend[index].to_slice
+      return fetch_remote(data, block) if @drag_remote && mime == "text/uri-list"
+      return block.call(data)
     end
     drag.pending[index]?.try { |(_, b)| b.call(nil) }
     drag.pending[index] = {IO::Memory.new, block}
@@ -222,7 +231,8 @@ class Tesserula::VT::Emulator
     when "P" then dnd_start(m)
     when "e" then dnd_client_data(m, payload, more)
     when "E" then dnd_client_error(m, payload)
-    when "q" then dnd_send("t=q", "")
+    when "k" then dnd_remote_data(m, payload, more)
+    when "q" then dnd_send("t=q", "T=1")
     end
   end
 
@@ -233,7 +243,10 @@ class Tesserula::VT::Emulator
 
   private def dnd_offer(m : Hash(String, String), text : String) : Nil
     case m["x"]?
-    when "1" then @offers_drags = true
+    when "1"
+      @offers_drags = true
+      id = text.strip
+      @drag_remote = !id.empty? && id != machine_id
     when "2"
       @offers_drags = false
       drag_abort
@@ -423,6 +436,10 @@ class Tesserula::VT::Emulator
       @drag_out = nil
       drag.pending.each_value { |(_, block)| block.call(nil) }
     end
+    if fetch = @drag_fetch
+      @drag_fetch = nil
+      fetch.waiting.each &.call(nil)
+    end
     @drag_gesture = false
   end
 
@@ -455,6 +472,7 @@ class Tesserula::VT::Emulator
   private def reset_dnd : Nil
     @accepts_drops = false
     @offers_drags = false
+    @drag_remote = false
     @drop_hover = false
     @dnd_chunk = nil
     @dnd_id = nil

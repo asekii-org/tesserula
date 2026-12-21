@@ -14,7 +14,8 @@ calls. Linux only. The
 - `tesserula/vt`: `VT::Emulator`, headless; `feed` bytes, `take_output` or
   `on_output` for replies. `tesserula/vt/runner`: `VT::Runner`, an emulator
   and a `Program` on a `Terminal::View`; `start`, `close`. Programs get
-  `TERM=xterm-256color`.
+  `TERM=xterm-256color`. `tesserula/vt/report`: `VT::Report`, the OSC 7501
+  and 7577 reports a program sends.
 - Minimal app: `Grid::Surface.new` → `Terminal::View.new(surface.root)` →
   `view.terminal.write(...)` → `Window.new(surface)` → `window.serve(view)` →
   `window.run` (blocks).
@@ -64,8 +65,8 @@ term.row_text(0) # => "ok"
 | `src/tesserula/vt/emulator/` | a file per topic; `dispatch.cr` holds the CSI and ESC tables  |
 
 `term/` must not require `grid/` or `render/`; only `term/view.cr` does.
-`vt/` requires only `term/`; only `vt/runner.cr` requires the grid and
-`program/`.
+`vt/` requires only `term/`; only `vt/runner.cr` and `vt/runner/` require
+the grid and `program/`.
 
 ### Rules
 

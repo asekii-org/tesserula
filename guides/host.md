@@ -12,9 +12,10 @@ term.on_event { |ev| p ev } # all of them
 
 | Asked with                                           | Acted on by                  |
 |------------------------------------------------------|------------------------------|
-| `copy`, `read_clipboard`, `pointer_shape=`, `bell`   | the view (bell: `visual_bell`) |
+| `copy`, `read_clipboard`, `pointer_shape=`, `input_method=`, `bell` | the view (bell: `visual_bell`) |
+| `badge=`, the progress of `report_status`, `Remote` and `Elevate` contexts | the view draws them; the events still come |
 | `title=`, `app_id=`, `notify`, links, `window_action`, `request_attention`, `request_size` | `Window#serve` |
-| `badge=`, `leds=`, `report_status`, `set_user_var`, `working_directory=`, `icon_title=`, marks and contexts | your app |
+| `leds=`, `report_status`, `set_user_var`, `working_directory=`, `icon_title=`, marks and contexts | your app |
 
 ```crystal
 window.serve(view)
@@ -37,6 +38,8 @@ A new one with the same `id` replaces the one on the desktop. `occasion:
 :unfocused` shows it only while the window lacks the focus. The window shows them
 with `notify-send` (libnotify 0.8 or later).
 
+A click brings the window to the front unless `focus?` is false; `app_icon`
+goes to the desktop as the icon and the notification's own icon as its image.
 A host of your own calls `Notification#activated` and `#closed!`.
 
 ## Clipboard

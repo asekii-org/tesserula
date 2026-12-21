@@ -13,7 +13,12 @@ class Tesserula::VT::Emulator
     "selection_background" => Palette::SELECTION_BACKGROUND,
     "selection_foreground" => Palette::SELECTION_FOREGROUND,
     "cursor" => Palette::CURSOR, "cursor_text" => Palette::REVERSE_CURSOR,
+    "visual_bell" => Palette::VISUAL_BELL,
   }
+
+  # The colors OSC 21 `key=` makes dynamic; the others have no such state.
+  private DYNAMIC_KEYS = {Palette::CURSOR, Palette::REVERSE_CURSOR, Palette::SELECTION_BACKGROUND,
+                          Palette::SELECTION_FOREGROUND, Palette::VISUAL_BELL}
 
   # The special colors of OSC 5 and 105: bold, underline, blink, reverse
   # and italic.
@@ -55,22 +60,26 @@ class Tesserula::VT::Emulator
     end
   end
 
-  # OSC 21 (kitty color control): `key=spec` sets, `key=?` asks, `key=`
-  # or `key` resets; keys are the names above or palette numbers. One reply
-  # answers every question, unknown keys as `unknown=base64(key)`.
+  # OSC 21 (kitty color control): `key=spec` sets (an `@alpha` after the
+  # spec is dropped), `key=?` asks, `key=` makes the color dynamic and `key`
+  # resets it; keys are the names above or palette numbers. One reply
+  # answers every question, a color without a value of its own (dynamic) as
+  # `key=`, unknown keys as `unknown=base64(key)` without padding.
   private def osc_color_control(arg : String, bell : Bool) : Nil
     colors = @terminal.colors
     replies = [] of {String, String}
     arg.delete { |c| !c.ascii? || !c.printable? }.split(';') do |record|
-      key, _, value = record.partition('=')
+      key, equals, value = record.partition('=')
       next if key.empty?
       index = NAMED_COLORS[key]? || key.to_u32?.try { |n| n if n < 256 }
       if index.nil?
-        replies << {"unknown", Base64.strict_encode(key)}
+        replies << {"unknown", Base64.strict_encode(key).rstrip('=')}
       elsif value == "?"
-        replies << {key, "rgb:%02x/%02x/%02x" % colors[index]}
-      elsif value.empty?
+        replies << {key, color_value(index)}
+      elsif equals.empty?
         colors[index] = nil
+      elsif value.empty?
+        colors.dynamic(index) if DYNAMIC_KEYS.includes?(index)
       elsif rgb = Palette.parse(value.partition('@')[0])
         colors[index] = rgb
       end
@@ -80,6 +89,17 @@ class Tesserula::VT::Emulator
       io << "21"
       replies.each { |(key, value)| io << ';' << key << '=' << value }
     end
+  end
+
+  # The value OSC 21 answers for color *index*: empty for one without a
+  # value of its own.
+  private def color_value(index : UInt32) : String
+    colors = @terminal.colors
+    return "" if colors.dynamic?(index)
+    if index.in?(Palette::SELECTION_BACKGROUND, Palette::SELECTION_FOREGROUND, Palette::VISUAL_BELL)
+      return "" unless colors.changed?(index)
+    end
+    "rgb:%02x/%02x/%02x" % colors[index]
   end
 
   # OSC 104 and 105 (no indices: all), and 110 to 119 for the colors of 10 to 19.

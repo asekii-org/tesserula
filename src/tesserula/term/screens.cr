@@ -270,6 +270,7 @@ module Tesserula
       @pen_stack.clear
       @command_line = nil
       @contexts.clear
+      clear_tinted
       @extra_cursors.clear
       @extra_cursor_color = @extra_cursor_text_color = nil
       clear_glyphs

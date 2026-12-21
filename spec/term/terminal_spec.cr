@@ -63,6 +63,40 @@ describe Terminal do
       term.text.should eq "abcdef"
     end
 
+    it "draws pieces of scaled characters" do
+      term = Terminal.new(6, 3)
+      term.write_sized("A", scale: 2, width: 1, part: {0, 0, 2, 1})
+      term.move_to(0, 1)
+      term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1})
+      term.text.should eq "A"
+      [{0, 0}, {1, 0}, {0, 1}, {1, 1}].map { |(x, y)| m = term.cell(x, y).multicell.not_nil!; {m.dx, m.dy} }
+        .should eq [{0, 0}, {1, 0}, {0, 1}, {1, 1}]
+      # The same piece drawn again changes nothing; another one erases the
+      # character it covers, whole.
+      term.move_to(0, 1)
+      term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1})
+      term.cell(0, 0).multicell.should_not be_nil
+      term.move_to(1, 1)
+      term.write_sized("B", scale: 2, width: 1, part: {1, 1, 1, 1})
+      term.cell(0, 0).multicell.should be_nil
+      term.cell(0, 1).multicell.should be_nil
+      term.cell(1, 1).multicell.not_nil!.part.should eq({1, 1, 1, 1})
+      term.text.should eq "\n B"
+    end
+
+    it "returns the text of a range in #text" do
+      term = Terminal.new(4, 3)
+      term.write("0\nabcdef\ngh")
+      rows(term).should eq ["abcd", "ef", "gh"]
+      term.text({1, 0}, {0, 1}).should eq "bcde"
+      term.text({0, 1}, {1, 0}).should eq "bcde"
+      term.text({2, 1}, {1, 2}).should eq "\ngh"
+      term.text({0, -1}, {9, 0}).should eq "0\nabcd"
+      term.text({2, 0}, {2, 0}).should eq "c"
+      expect_raises(IndexError) { term.text({0, -2}, {0, 0}) }
+      expect_raises(IndexError) { term.text({0, 0}, {0, 3}) }
+    end
+
     it "writes with a pen and puts the old one back" do
       term = Terminal.new(10, 1)
       term.write("x", Terminal::Pen.new(fg: 1, bg: "#102030", bold: true, underline: :curly, underline_color: 4, overline: true))
@@ -738,7 +772,7 @@ describe Terminal do
       term.colors[Tesserula::Palette::SPECIAL_BOLD] = nil
       term.colors.bold.should be_nil
       term.colors[Tesserula::Palette::POINTER_BACKGROUND].should be_a(Tesserula::Palette::RGB)
-      expect_raises(IndexError) { term.colors[Tesserula::Palette::POINTER_BACKGROUND + 1] }
+      expect_raises(IndexError) { term.colors[Tesserula::Palette::VISUAL_BELL + 1] }
     end
 
     it "reports and restores character sets" do
@@ -769,6 +803,54 @@ describe Terminal do
   end
 
   describe "the host" do
+    it "tints the rows of remote and elevated contexts, the alternate screen by the contexts there are" do
+      term = Terminal.new(10, 4)
+      term.write("a\n")
+      term.start_context(:remote)
+      term.write("b\n")
+      term.start_context(:command)
+      term.end_context
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX, k} }.should eq [{1, true, Terminal::Context::Kind::Remote}]
+      term.end_context
+      term.tints.map { |(r, k)| {r.begin, r.end} }.should eq [{1, 1}]
+      term.start_context(:elevate)
+      term.set_mode(:alt_screen, true)
+      term.tints.should eq [{0..Int32::MAX, Terminal::Context::Kind::Elevate}]
+      term.set_mode(:alt_screen, false)
+      term.reset
+      term.tints.should be_empty
+    end
+
+    it "drops the tint of rows erased or cleared from the history" do
+      term = Terminal.new(10, 3, Terminal::Options.new(history: 10))
+      term.start_context(:remote)
+      term.write("a\n")
+      term.end_context
+      term.write("b\n")
+      term.start_context(:elevate)
+      term.write("c\nd\ne")
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX ? -1 : r.end, k.elevate?} }.should eq [{0, 0, false}, {2, -1, true}]
+      term.erase_display(:all)
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX ? -1 : r.end, k.elevate?} }.should eq [{0, 0, false}, {2, -1, true}]
+      term.clear_history
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX ? -1 : r.end} }.should eq [{0, -1}]
+      term.end_context
+      term.write("\n")
+      term.erase_display(:all)
+      term.tints.should eq [{0..0, Terminal::Context::Kind::Elevate}]
+      term.clear_history
+      term.tints.should be_empty
+    end
+
+    it "fills the badge's variables in" do
+      term = Terminal.new(12, 3)
+      term.set_user_var("branch", "main")
+      term.working_directory = "file://host/tmp/a%20b"
+      term.badge = "\\(user.branch) \\( session.columns )x\\(session.rows) \\(session.path)\\(nope)"
+      term.badge_text.should eq "main 12x3 /tmp/a b"
+      term.variable("user.none").should be_nil
+    end
+
     it "saves the title and the icon title apart" do
       term = Terminal.new
       term.title = "t1"

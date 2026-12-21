@@ -32,6 +32,8 @@ class Tesserula::Terminal::View
     stop_glide
     return if !scroll_history? || @terminal.alternate_screen?
     ev.stop
+    # A gesture beginning or fingers resting only stop a glide.
+    return if ev.dx == 0 && ev.dy == 0 && !ev.ended?
     if !ev.precise?
       scroll_rows(ev.dy * wheel_rows)
     elsif !smooth_scroll?

@@ -24,7 +24,8 @@ term.link # => nil
 
 - Cells with the same id and URI are one link, also where other text lies
   between them.
-- `View#on_link` hears the link the user clicks with the left button.
+- `View#on_link` hears the link the user clicks with the left button; with
+  a handler the view underlines the link under the pointer.
   `Window#serve` opens it unless you pass `links: false`; see
   [The host](../host.md).
 - Parameters other than `id=` are dropped.

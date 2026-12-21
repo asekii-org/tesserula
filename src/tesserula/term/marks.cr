@@ -6,6 +6,11 @@ module Tesserula
     # (`#mark_output`).
     getter command_line : String? = nil
 
+    # Returns whether the shell draws its prompt again after a resize (OSC 133
+    # A without `redraw=0`): `#resize` then blanks the prompt the cursor is in,
+    # down to the bottom, rather than rewrapping it.
+    property? redraws_prompt = false
+
     # Where the last command's output ended.
     @output_end : Pin? = nil
 
@@ -38,6 +43,20 @@ module Tesserula
       @output_end = main.list.track(Pin.new(ref.page, ref.row, main.cursor.x))
       touch
       emit Event::CommandFinished.new(exit_code, @command_line)
+    end
+
+    # Blanks the rows from the top of the prompt the cursor is in to the
+    # bottom of the first page, for a shell that draws it again.
+    private def blank_prompt : Nil
+      return unless @redraws_prompt && !alternate_screen? && @page == 0
+      screen = @pages[0]
+      screen.cursor.y.downto(0) do |y|
+        flags = screen.list[y].flags
+        return if flags.output?
+        next unless flags.prompt? || flags.secondary_prompt?
+        (y...screen.rows).each { |row| screen.clear_row(row) }
+        return touch
+      end
     end
 
     # Marks the cursor's row for `#scroll_to_mark` (OSC 1337 SetMark).

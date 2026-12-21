@@ -78,27 +78,12 @@ class Tesserula::VT::Emulator
     @terminal.badge = String.new(decoded).scrub.delete(&.control?)
   end
 
-  # `ReportVariable=base64 name`: answers `user.*` variables and
-  # `session.columns`, `session.rows` and `session.path`; others are empty.
+  # `ReportVariable=base64 name`: answers `Terminal#variable`; unknown
+  # ones are empty.
   private def report_variable(data : String, bell : Bool) : Nil
     name = String.new(decode64(data) || return).scrub
-    value = case name
-            when .starts_with?("user.") then @terminal.user_vars[name[5..]]?
-            when "session.columns"      then @terminal.cols.to_s
-            when "session.rows"         then @terminal.rows.to_s
-            when "session.path"         then working_path
-            end
+    value = @terminal.variable(name)
     osc_reply(bell) { |io| io << "1337;ReportVariable=" << Base64.strict_encode(value || "") }
-  end
-
-  # The local path of the working directory, nil when it is not a `file://`
-  # URI.
-  private def working_path : String?
-    uri = @terminal.working_directory || return
-    return unless uri.starts_with?("file://")
-    URI.decode(URI.parse(uri).path).presence
-  rescue URI::Error
-    nil
   end
 
   # `CopyToClipboard=name`: what follows up to `EndCopy` is not shown; it goes

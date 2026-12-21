@@ -30,7 +30,8 @@ module Tesserula
     getter app_id = ""
     # Returns the working directory's URI, nil when it was not set.
     getter working_directory : String? = nil
-    # Returns the badge, a text to show over the terminal.
+    # Returns the badge format, as set: text to show over the terminal, in
+    # which `\(name)` stands for the value of `#variable`.
     getter badge = ""
     getter leds = Leds::None
 
@@ -192,6 +193,20 @@ module Tesserula
       text
     end
 
+    # Returns whether keys typed into the terminal go through the input
+    # method, as by default.
+    getter? input_method = true
+
+    # Lets keys go through the input method or, off, arrive as typed: a
+    # program turns it off where keys are commands, as in vim's normal mode
+    # (mode 737769). Emits `Event::InputMethod`.
+    def input_method=(on : Bool) : Bool
+      return on if on == @input_method
+      @input_method = on
+      emit Event::InputMethod.new(on)
+      on
+    end
+
     # Returns the shape of the mouse pointer over the terminal, nil for the
     # default one. The main and the alternate screen have their own.
     def pointer_shape : PointerShape?
@@ -241,7 +256,41 @@ module Tesserula
       @user_vars.dup
     end
 
-    # Sets the badge (OSC 1337 SetBadgeFormat). Emits `Event::Badge`.
+    # Returns the badge with its variables filled in: `\(user.branch)`
+    # becomes the value of user variable `branch`, unknown ones nothing.
+    #
+    # ```
+    # term.set_user_var("branch", "main")
+    # term.badge = "on \\(user.branch)"
+    # term.badge_text # => "on main"
+    # ```
+    def badge_text : String
+      @badge.gsub(/\\\(([^)]*)\)/) { variable($1.strip) || "" }
+    end
+
+    # Returns the value of iTerm2 variable *name*: `user.NAME` (see
+    # `#set_user_var`), `session.columns`, `session.rows` and
+    # `session.path`, the local path of `#working_directory`; nil for others.
+    def variable(name : String) : String?
+      case name
+      when .starts_with?("user.") then @user_vars[name[5..]]?
+      when "session.columns"      then cols.to_s
+      when "session.rows"         then rows.to_s
+      when "session.path"         then working_path
+      end
+    end
+
+    # The local path of the working directory, nil when it is not a
+    # `file://` URI.
+    private def working_path : String?
+      uri = @working_directory || return
+      return unless uri.starts_with?("file://")
+      URI.decode(URI.parse(uri).path).presence
+    rescue URI::Error
+      nil
+    end
+
+    # Sets the badge format (OSC 1337 SetBadgeFormat). Emits `Event::Badge`.
     def badge=(text : String) : String
       unless text == @badge
         @badge = text
@@ -295,6 +344,7 @@ module Tesserula
 
     # Takes back everything the host was told.
     private def reset_host : Nil
+      self.input_method = true
       self.title = ""
       self.icon_title = ""
       self.app_id = ""

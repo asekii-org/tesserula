@@ -17,13 +17,14 @@ module Tesserula
     # the mouse in cells, focus and drops. The view itself selects text with the
     # mouse (`#selectable?`), scrolls the history with the wheel, opens
     # hyperlinks (`#on_link`), puts `Terminal#copy`'s text on the clipboard and
-    # sets the mouse pointer. While its search prompt or copy mode is open, keys
+    # sets the mouse pointer. While its search prompt, copy mode or hints are open, keys
     # and text go there and to no other handler. A terminal shows in one view at
     # a time.
     #
     # The region gets the actions `terminal.copy`, `terminal.paste`,
-    # `terminal.select_all`, `terminal.search` and `terminal.copy_mode`, on the
-    # keys of `ACTIONS` where the surface has no binding for them.
+    # `terminal.select_all`, `terminal.search`, `terminal.copy_mode` and
+    # `terminal.hints`, on the keys of `ACTIONS` where the surface has no
+    # binding for them.
     class View
       # Styles a surface may hold before the view has it drop unused ones.
       private STYLE_LIMIT = 32768
@@ -44,17 +45,27 @@ module Tesserula
         # An extra cursor: a block, or a line.
         CursorBlock
         CursorLine
+        # Part of the hyperlink under the pointer.
+        Hovered
+        # Output from another machine, or with more privileges.
+        Remote
+        Elevated
       end
 
       # The colors of search matches and of what the view writes over the text.
       private MATCH_COLOR        = Color.index(0)
       private MATCH_BACKGROUND   = Color.index(11)
       private CURRENT_BACKGROUND = Color.index(208)
+      # The height of the progress bar, in rows.
+      private PROGRESS_HEIGHT = 0.15
+      # How much of the tint color goes into the background of remote (blue)
+      # and elevated (red) output.
+      private TINT_SHARE = 0.14
 
       getter region : Grid::Region
       getter terminal : Terminal
-      # Returns whether the bell flashes the view, its colors reversed for a
-      # moment.
+      # Returns whether the bell flashes the view for a moment: in
+      # `Colors#visual_bell` when the terminal has one, else in reverse video.
       property? visual_bell = false
 
       # Style ids by the terminal's styles, for the surface's `@styles`
@@ -64,6 +75,12 @@ module Tesserula
       # Hyperlinks by the tag of their cells, less one.
       @links = [] of Link
       @link_tags = {} of Link => UInt32
+      # The hyperlink under the pointer, underlined while links open.
+      @hovered : Link? = nil
+      # The badge as drawn last, a block of the canvas.
+      @badge : Grid::BigText? = nil
+      # One pixel of each color of the progress bar.
+      @bar_images = {} of UInt32 => Grid::Image
       # Images as the grid takes them, with the version they show.
       @pictures = {} of Placement => {UInt64, Grid::Image}
       @slices = {} of {InlineImage, Int32, Int32, Int32} => {UInt64, Grid::Image}
@@ -76,6 +93,9 @@ module Tesserula
       @theme : Grid::Theme? = nil
       @reverse = false
       @flashing = false
+      # The color the view flashes in, nil while it does not or flashes in
+      # reverse video.
+      @bell : Palette::RGB? = nil
       @preedit = ""
       @preedit_cursor = 0
       @link_handlers = [] of Proc(Link, Nil)
@@ -98,6 +118,7 @@ module Tesserula
         @region.idle_cursor = true
         @region.glyphs = @terminal.glyphs
         @region.pointer = @terminal.pointer_shape || PointerShape::Text
+        @region.input_method = @terminal.input_method?
         show_pointer_colors
         surface = @region.surface
         @terminal.notify = -> { surface.invalidate }
@@ -111,6 +132,7 @@ module Tesserula
       end
 
       # Calls *block* with the hyperlink the user clicks with the left button.
+      # From then on the link under the pointer is underlined.
       #
       # ```
       # view.on_link { |link| Tesserula::Window.open(link.uri) }
@@ -147,6 +169,7 @@ module Tesserula
       def close : Nil
         return if @closed
         stop_copy_mode if copying?
+        stop_hints if hinting?
         close_search if searching?
         @prompt.try(&.remove)
         ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
@@ -205,19 +228,26 @@ module Tesserula
 
       # Whether keys and text are for the search prompt or copy mode.
       private def capturing? : Bool
-        searching? || copying?
+        searching? || copying? || hinting?
       end
 
       private def captured_key(ev : Grid::Event::Input) : Nil
         ev.claim
         return if ev.key.action.release?
-        ev.stop if searching? ? search_key(ev.key) : copy_key(ev.key)
+        handled = if hinting?
+                    hint_key(ev.key)
+                  else
+                    searching? ? search_key(ev.key) : copy_key(ev.key)
+                  end
+        ev.stop if handled
       end
 
       private def captured_text(ev : Grid::Event, text : String, pasted : Bool = false) : Nil
         ev.claim
         ev.stop
-        if searching?
+        if hinting?
+          hint_text(text) unless pasted
+        elsif searching?
           type_query(text)
         elsif !pasted
           copy_text(text)
@@ -231,8 +261,12 @@ module Tesserula
       end
 
       private def hover(link : Link?) : Nil
-        shape = link && !@link_handlers.empty? ? PointerShape::Pointer : nil
-        @region.pointer = shape || @terminal.pointer_shape || PointerShape::Text
+        link = nil if @link_handlers.empty?
+        @region.pointer = (link && PointerShape::Pointer) || @terminal.pointer_shape || PointerShape::Text
+        return if link == @hovered
+        @hovered = link
+        @stale = true
+        @region.surface.invalidate
       end
 
       private def heard(event : AnyEvent) : Nil
@@ -253,7 +287,11 @@ module Tesserula
           known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
           types.call([] of String) unless known
         when Event::PointerChanged then @region.pointer = event.shape || PointerShape::Text
-        when Event::Bell           then flash if visual_bell?
+        when Event::InputMethod    then @region.input_method = event.on
+        when Event::StatusChanged  then redraw if event.id.empty?
+        when Event::Badge, Event::UserVar, Event::WorkingDirectory
+          redraw if event.is_a?(Event::Badge) || !@terminal.badge.empty?
+        when Event::Bell then flash if visual_bell?
         when Event::ColorsChanged
           show_pointer_colors
           redraw
@@ -296,11 +334,13 @@ module Tesserula
         return unless @stale || @shifted || t.generation != @generation
         @generation = t.generation
         surface.compact_styles if surface.styles.size > STYLE_LIMIT
-        reverse = t.mode?(Mode::ReverseVideo) != @flashing
-        if surface.styles.generation != @styles_generation || reverse != @reverse
+        bell = t.colors.visual_bell if @flashing
+        reverse = t.mode?(Mode::ReverseVideo) != (@flashing && bell.nil?)
+        if surface.styles.generation != @styles_generation || reverse != @reverse || bell != @bell
           @ids.clear
           @styles_generation = surface.styles.generation
           @reverse = reverse
+          @bell = bell
         end
         canvas = @region.canvas
         top = t.view_top
@@ -310,13 +350,51 @@ module Tesserula
         @stale = false
         @shifted = false
         draw_rows(canvas, t, full)
+        draw_badge(canvas, t)
         draw_images(canvas, t)
+        draw_progress(canvas, t)
         canvas.shifts.clear
         canvas.shifts.concat(shifts(t))
         draw_preedit(canvas, t)
         draw_copy_label(canvas) if copying?
+        draw_hints(canvas) if hinting?
         place_cursor(t)
         surface.invalidate
+      end
+
+      # Draws `Terminal#badge_text` faint over the top right: across half the
+      # width and a fifth of the height, at most. Copy mode's label takes
+      # that place.
+      private def draw_badge(canvas : Grid::Canvas, t : Terminal) : Nil
+        @badge.try { |old| canvas.blocks.reject!(&.==(old)) }
+        @badge = nil
+        text = t.badge_text.split.join(' ')
+        return if text.empty? || copying? || canvas.cols < 2 || canvas.rows < 1
+        cols = canvas.cols // 2
+        rows = Math.max(canvas.rows // 5, 1)
+        style = @region.surface.styles.intern(Grid::Style.new(faint: true))
+        badge = Grid::BigText.new(canvas.cols - cols, 0, cols, rows, text, rows.to_f, style, Grid::Align::End,
+          Grid::Align::Start)
+        canvas.blocks << badge
+        @badge = badge
+      end
+
+      # Draws the progress the program reports for the terminal (its status
+      # with id `""`) as a line along the top: blue while `Working`, yellow
+      # while `Blocked`, across the share done; red across all on `Error`.
+      private def draw_progress(canvas : Grid::Canvas, t : Terminal) : Nil
+        status = t.statuses.find(&.id.empty?) || return
+        share, color = case status.state
+                       when .error?   then {1.0, 1}
+                       when .working? then {(status.progress || return) / 100, 4}
+                       when .blocked? then {(status.progress || return) / 100, 3}
+                       else                return
+                       end
+        return if share <= 0 || canvas.rows == 0
+        rgba = @region.surface.theme.rgba(Color.index(color))
+        image = @bar_images[rgba] ||= Grid::Image.new(1, 1, Bytes[rgba & 0xff, (rgba >> 8) & 0xff, (rgba >> 16) & 0xff, 255])
+        show(canvas, image, {0.0, 0.0, canvas.cols * share, PROGRESS_HEIGHT}, 1, Grid::Fit::Stretch,
+          Render::ImageLayer::AboveText)
       end
 
       private def measure(surface : Grid::Surface) : Nil
@@ -352,8 +430,12 @@ module Tesserula
           @link_tags.clear
         end
         cursors = extra_cursors(t)
+        tints = t.tints
+        top = t.view_top
         t.each_view_row do |y, ref|
-          draw_row(canvas, y, ref, row_marks(t, ref, y, cursors)) if full || ref.flags.dirty?
+          next unless full || ref.flags.dirty?
+          tint = tints.reverse_each.find { |(range, _)| range.includes?(top + y) }.try(&.[1])
+          draw_row(canvas, y, ref, row_marks(t, ref, y, cursors, tint))
         end
         return unless status = t.status_screen
         ref = status.ref(0)
@@ -369,11 +451,12 @@ module Tesserula
       end
 
       # The marks of the cells of *ref*, row *y* of the view, nil without any.
-      private def row_marks(t : Terminal, ref : Ref, y : Int32, cursors : Array({Int32, Int32, Mark})) : Slice(Mark)?
+      private def row_marks(t : Terminal, ref : Ref, y : Int32, cursors : Array({Int32, Int32, Mark}),
+                            tint : Context::Kind?) : Slice(Mark)?
         selected = t.selection_span(ref)
         matches = t.search_spans(ref)
-        return unless selected || !matches.empty? || cursors.any? { |cursor| cursor[1] == y }
-        marks = Slice(Mark).new(ref.page.cols, Mark::None)
+        return unless tint || selected || !matches.empty? || cursors.any? { |cursor| cursor[1] == y }
+        marks = Slice(Mark).new(ref.page.cols, tint.nil? ? Mark::None : tint.elevate? ? Mark::Elevated : Mark::Remote)
         last = marks.size - 1
         (selected[0]..Math.min(selected[1], last)).each { |x| marks[x] |= Mark::Selected } if selected
         matches.each do |(from, to, current)|
@@ -387,7 +470,7 @@ module Tesserula
       private def draw_row(canvas : Grid::Canvas, y : Int32, ref : Ref, marks : Slice(Mark)?) : Nil
         return if y >= canvas.rows
         ref.page.flag(ref.row, RowFlags::Dirty, false)
-        canvas.blocks.reject! { |block| block.y == y }
+        canvas.blocks.reject! { |block| block.top == y }
         cols = Math.min(ref.page.cols, canvas.cols)
         if (ref.flags & RowFlags::SIZE).none?
           cols.times { |x| canvas.cells[y * canvas.cols + x] = grid_cell(canvas, ref, x, y, marks ? marks[x] : Mark::None) }
@@ -432,13 +515,18 @@ module Tesserula
         packed = ref[x]
         page = ref.page
         return Grid::Cell.new(style: grid_style(page.styles[packed.style], mark)) if Terminal.placeholder?(packed.rune)
+        tag = 0_u32
+        if packed.link != 0
+          link = page.links[packed.link]
+          tag = tag_of(link)
+          mark |= Mark::Hovered if link == @hovered
+        end
         style = grid_style(page.styles[packed.style], mark)
-        tag = packed.link == 0 ? 0_u32 : tag_of(page.links[packed.link])
         if sized = page.multi(ref.row, x)
-          if sized.origin?
+          if sized.head?
             text = page.cluster(ref.row, x) || packed.rune.unsafe_chr.to_s
-            canvas.blocks << Grid::BigText.new(x, y, sized.cols.to_i, sized.rows, text, sized.text_scale, style,
-              align(sized.halign), align(sized.valign))
+            canvas.blocks << Grid::BigText.new(x - sized.dx, y - sized.dy, sized.cols.to_i, sized.rows, text,
+              sized.text_scale, style, align(sized.halign), align(sized.valign), sized.whole? ? nil : sized.part)
           end
           return Grid::Cell.new(style: style, tag: tag)
         end
@@ -473,6 +561,7 @@ module Tesserula
           fg = color(foreground(style))
           bg = color(style.bg)
           ul = style.ul == Palette::UNSET ? nil : color(style.ul)
+          @bell.try { |rgb| bg = Color.rgb(rgb) }
           colors = @terminal.colors
           if mark.selected?
             chosen = {colors.selection_foreground, colors.selection_background}
@@ -489,6 +578,10 @@ module Tesserula
             fg, bg = MATCH_COLOR, mark.current? ? CURRENT_BACKGROUND : MATCH_BACKGROUND
             attr &= ~Attr::Reverse
           end
+          if (mark.remote? || mark.elevated?) && style.bg == Palette::BACKGROUND && !attr.reverse? &&
+             (mark & (Mark::Selected | Mark::Match | Mark::Current)).none?
+            bg = tint(mark.elevated? ? 1 : 4)
+          end
           cursor = @terminal.extra_cursor_color || Color.new(Palette::CURSOR)
           if mark.cursor_block?
             fg = @terminal.extra_cursor_text_color || (attr.reverse? ? fg : bg)
@@ -497,6 +590,9 @@ module Tesserula
           elsif mark.cursor_line?
             attr = attr.with_underline(UnderlineStyle::Single)
             ul = cursor
+          end
+          if mark.hovered? && !mark.cursor_line?
+            attr = attr.with_underline(attr.underline_style.single? ? UnderlineStyle::Double : UnderlineStyle::Single)
           end
           theme = @region.surface.theme
           if theme.minimum_contrast > 1.0 && !attr.invisible?
@@ -511,6 +607,15 @@ module Tesserula
             italic: attr.italic?, underline: attr.underline_style, struck: attr.struck?, reverse: attr.reverse?,
             invisible: attr.invisible? || (@blink_off && attr.blink?), underline_color: ul, overline: style.overline))
         end
+      end
+
+      # The background mixed with a share of palette color *index*.
+      private def tint(index : Int32) : Color
+        theme = @region.surface.theme
+        back = rgb(theme.rgba(Color::BACKGROUND, background: true))
+        over = rgb(theme.rgba(Color.index(index)))
+        mix = ->(a : UInt8, b : UInt8) { (a + (b.to_f - a) * TINT_SHARE).round.to_u8 }
+        Color.rgb({mix.call(back[0], over[0]), mix.call(back[1], over[1]), mix.call(back[2], over[2])})
       end
 
       # The foreground of *style*: the color of its first attribute that has
@@ -718,10 +823,19 @@ module Tesserula
           x = Math.min(x + UnicodeWidth.of(@preedit.byte_slice(0, @preedit_cursor)), t.cols - 1)
           shape = Grid::CursorShape::Bar
         end
-        color, text = {Palette::CURSOR, Palette::REVERSE_CURSOR}.map do |index|
-          t.colors.changed?(index).try { |rgb| Color.rgb(rgb) }
+        colors = t.colors
+        caret, caret_text = {Palette::CURSOR, Palette::REVERSE_CURSOR}.map do |index|
+          colors.changed?(index).try { |rgb| Color.rgb(rgb) }
         end
-        show_cursor(Grid::Cursor.new(x, y, shape, color, text), blink)
+        cx, cy = t.cursor
+        if cy < t.rows && (colors.dynamic?(Palette::CURSOR) || colors.dynamic?(Palette::REVERSE_CURSOR))
+          # A dynamic cursor takes the colors of the text under it.
+          cell = t.cell(cx, cy)
+          ink, paper = cell.attr.reverse? ? {cell.bg, cell.fg} : {cell.fg, cell.bg}
+          caret = color(ink) if colors.dynamic?(Palette::CURSOR)
+          caret_text = color(paper) if colors.dynamic?(Palette::REVERSE_CURSOR)
+        end
+        show_cursor(Grid::Cursor.new(x, y, shape, caret, caret_text), blink)
       end
 
       private def shape(style : CursorStyle) : Grid::CursorShape
@@ -760,3 +874,4 @@ require "./view/scrolling"
 require "./view/selection"
 require "./view/search"
 require "./view/copy_mode"
+require "./view/hints"

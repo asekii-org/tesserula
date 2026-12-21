@@ -71,7 +71,8 @@ module Tesserula::VT
       end
       @dark = dark?
       @terminal.set_mode(:newline, false)
-      @terminal.on(Terminal::Event::Resized) do
+      @terminal.on(Terminal::Event::Resized) do |ev|
+        @tmux.try(&.resize(ev.cols, ev.rows))
         size_report if @modes[Mode::InBandResize]
         flush
       end
@@ -276,6 +277,7 @@ require "./emulator/window"
 require "./emulator/device"
 require "./emulator/vt52"
 require "./emulator/osc"
+require "./emulator/notify"
 require "./emulator/colors"
 require "./emulator/shell"
 require "./emulator/contexts"
@@ -296,4 +298,7 @@ require "./emulator/status"
 require "./emulator/activation"
 require "./emulator/resume"
 require "./emulator/dnd"
+require "./emulator/remote_drag"
 require "./emulator/glyph"
+require "./emulator/capture"
+require "./emulator/save"

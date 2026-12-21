@@ -299,6 +299,23 @@ describe VT::Emulator do
       t.cell(1, 1).attr.underline?.should be_false
     end
 
+    it "changes colors and any other SGR in a rectangle (kitty's DECCARA)" do
+      t = term(12, 12)
+      t.feed("\e[31;1mab\e[0m\e[2*x\e[1;1;1;2;44;3;38:2::1:2:3$r\e[*x")
+      t.cell(0, 0).bg.should eq 4
+      t.cell(0, 0).attr.italic?.should be_true
+      t.cell(0, 0).attr.bold?.should be_true
+      t.cell(1, 0).fg.should eq Tesserula::Color.rgb(1, 2, 3).value
+      t.cell(2, 0).bg.should_not eq 4
+      t.feed("\e[1;1;1;2;0$r")
+      t.cell(0, 0).attr.bold?.should be_false
+      t.cell(0, 0).bg.should eq 4
+      t.feed("\e[4;3;11;10;44$r")
+      t.cell(2, 3).bg.should eq 4
+      t.cell(9, 10).bg.should eq 4
+      t.cell(10, 10).bg.should_not eq 4
+    end
+
     it "reverses attributes in a rectangle" do
       t = term(4, 1)
       t.feed("\e[7mab\e[0mcd\e[1;1;1;4;7$t")

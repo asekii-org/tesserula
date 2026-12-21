@@ -121,6 +121,8 @@ term.row_text(-1)  # the newest row of the history; IndexError without one
 term.cell(0, 0).fg
 term.cell(0, 0, page: 1) # of another page
 term.text          # history and screen, wrapped rows joined
+term.text({4, -2}, {9, 0}) # from cell 4 of a history row to cell 9 of row 0
+term.html          # a <pre> with colors, attributes and links; html(io) writes it
 term.size          # columns and rows
 ```
 

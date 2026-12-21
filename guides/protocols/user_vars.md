@@ -14,11 +14,15 @@ term.set_user_var("branch", "main")
 term.user_vars # => {"branch" => "main"}
 term.set_user_var("branch", nil)
 term.badge = "\\(user.branch)"
+term.badge_text # => "main", the variables filled in
+term.variable("session.columns")
 ```
 
 - `set_user_var` emits `Event::UserVar`, `badge=` emits `Event::Badge` with the
-  format as given. Your app acts on both; see [The host](../host.md).
-- `tesserula/vt` answers ReportVariable for `user.*`, `session.columns`,
-  `session.rows` and `session.path`.
+  format as given; see [The host](../host.md).
+- A `Terminal::View` draws `badge_text` faint over its top right, across half
+  the width and a fifth of the height at most.
+- `variable` knows `user.*`, `session.columns`, `session.rows` and
+  `session.path`; `tesserula/vt` answers ReportVariable with it.
 
 Back to [Protocols](../protocols.md).

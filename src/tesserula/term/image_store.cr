@@ -37,6 +37,11 @@ module Tesserula
         end
 
         # :nodoc:
+        def showing?(id : UInt32) : Bool
+          @inline.try(&.id) == id
+        end
+
+        # :nodoc:
         def drop : Nil
           @inline.try(&.remove)
           @inline = nil
@@ -92,6 +97,23 @@ module Tesserula
         placement = @terminal.place_image(image, **options)
         @placements << Named.new(image_id, id, placement)
         placement
+      end
+
+      # :nodoc:
+      # Yields each image kept, with its id and number.
+      def each_image(& : UInt32, Image, UInt32 ->) : Nil
+        @images.each { |id, entry| yield id, entry.image, entry.number }
+      end
+
+      # :nodoc:
+      # The virtual placement whose cells show inline image *id*.
+      def virtual_showing?(id : UInt32) : Virtual?
+        @virtual.find { |virtual| virtual.showing?(id) }
+      end
+
+      # :nodoc:
+      def each_virtual(& : Virtual ->) : Nil
+        @virtual.each { |virtual| yield virtual }
       end
 
       # Returns the placement *id* of the image kept as *image_id*, nil when

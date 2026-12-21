@@ -1,6 +1,5 @@
 require "base64"
 require "crypto/subtle"
-require "digest/sha256"
 
 class Tesserula::VT::Emulator
   # The most bytes an OSC 7577 sequence may hold.
@@ -42,7 +41,7 @@ class Tesserula::VT::Emulator
     mac = arg[at + 5..]
     return unless mac.size == 64 && mac.each_char.all? { |c| c.ascii_number? || 'a' <= c <= 'f' }
     body = arg[0, at]
-    sum = Digest::SHA256.hexdigest("#{body}:#{token}")
+    sum = Report.mac(body, token)
     return unless Crypto::Subtle.constant_time_compare(sum, mac)
     pairs = body.split(':').map(&.partition('='))
     time = pairs.find { |pr| pr[0] == "time" }.try { |pr| resume_positive?(pr[2]) ? pr[2].to_i64? : nil } || return

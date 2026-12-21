@@ -8,6 +8,7 @@ and reports as the bytes it expects.
 |-----------------------|-----------------------------------------------------------------|
 | `tesserula/vt`        | `VT::Emulator`: bytes in, terminal calls and replies out        |
 | `tesserula/vt/runner` | `VT::Runner`: an emulator and a `Program` on a `Terminal::View` |
+| `tesserula/vt/report` | `VT::Report`: the status and resume reports a program sends     |
 
 ## A shell in a window
 
@@ -30,6 +31,9 @@ window.run
 
 - `start` runs the user's shell without *argv*, with `TERM=xterm-256color`.
 - `close` stops the program.
+- tmux in control mode (`tmux -CC`) shows its panes over the view, laid out
+  as tmux lays out the window; keys go to the pane with the focus, a click
+  focuses a pane. `tmux_panes` returns them while tmux runs.
 
 `crystal run examples/shell.cr -- htop` shows it.
 
@@ -52,7 +56,41 @@ String.new(emulator.take_output) # => "\e[2;1R"
   transfer and opening URLs; all are off by default.
 - What a program wants that is not the terminal's goes to callbacks of the
   emulator: `on_drag`, `on_tmux`, `on_activation`, `on_resume`,
-  `on_signal_key`.
+  `on_signal_key`, `on_clipboard_ask`.
+- A drag from a program on another machine (OSC 72 with a different machine
+  id) asks it for the files of its URI list and hands the target copies in a
+  temporary directory, kept until the next such drag. `drag_finished` passes
+  on the action the target confirmed, which programs need before deleting
+  what they moved.
+
+## Captures
+
+`capture` writes the screen as the escape sequences that recreate it; fed to
+the emulator of a fresh terminal of the same size, it gives the same rows,
+history, marks and cursor:
+
+```crystal
+copy = Tesserula::VT::Emulator.new(Tesserula::Terminal.new(term.cols, term.rows))
+copy.feed(emulator.capture(state: true))
+```
+
+- `history: false` leaves the history out.
+- `state: true` adds the titles, the alternate screen when in use, keyboard
+  protocol flags, modes and margins: what a mirror of the program needs.
+- `images: true` adds the images, placements and animations as kitty
+  graphics, with a private key `K` for what kitty graphics cannot say
+  (images kept by no id, their shape and layer).
+- `state: true` also carries the colors the program changed.
+- `Terminal#html` writes the screen as HTML.
+
+`save` writes all of it to a file, compressed and versioned; `load` puts it
+back, the terminal's size included, and raises `Emulator::SaveError` for
+anything else:
+
+```crystal
+File.open("session.tvt", "w") { |file| emulator.save(file) }
+File.open("session.tvt") { |file| emulator.load(file) }
+```
 
 ## What it reads
 
@@ -61,9 +99,10 @@ String.new(emulator.take_output) # => "\e[2;1R"
 - xterm: SGR with colors and underline styles, mouse tracking and encodings,
   bracketed paste, focus, titles, window operations, color queries, XTGETTCAP,
   XTVERSION, XTPUSHSGR, modifyOtherKeys
-- kitty: keyboard, graphics with animation and unicode placeholders, file
-  transfer, clipboard, pointer shapes, sized text, multiple cursors, color
-  schemes
+- kitty: keyboard, graphics with animation, unicode placeholders, indexed
+  colors and reading, notifications (OSC 99), file
+  transfer with deltas (`kitten transfer --transmit-deltas`), clipboard, pointer shapes, sized text, multiple cursors, color
+  schemes, detailed mouse events (5523) with the scrolling device and gesture
 - Sixel and iTerm2 images; the glyph protocol
 - Hyperlinks (OSC 8), shell integration (OSC 7, 133, 633), systemd contexts
   (OSC 3008), notifications and progress (OSC 9, 777), clipboard (OSC 52), the

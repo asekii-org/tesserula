@@ -16,7 +16,7 @@ from 1, row first. Each guide lists the sequences, their form and the call.
 | [Rectangles](protocols/rectangles.md)                    | DECFRA, DECERA, DECSERA, DECCRA, DECCARA, DECRARA, DECSACE    |
 | [Line size](protocols/line_size.md)                      | DECDWL, DECDHL, DECSWL, DECALN                                |
 | [Character sets](protocols/charsets.md)                  | SCS, SO, SI, LS2, LS3, LS1R, LS2R, LS3R, SS2, SS3, DECCIR, DECRSPS |
-| [Modes](protocols/modes.md)                              | SM, RM, DECSET, DECRST, XTSAVE, XTRESTORE                     |
+| [Modes](protocols/modes.md)                              | SM, RM, DECSET, DECRST, XTSAVE, XTRESTORE, ?737769, ?8441     |
 | [Alternate screen](protocols/alternate_screen.md)        | modes 1049, 47, 1047, 1048                                    |
 | [Pages and status line](protocols/pages.md)              | NP, PP, PPA, PPR, PPB, DECSSDT, DECSASD                       |
 | [Synchronized output](protocols/synchronized_output.md)  | mode 2026, `DCS = 1 s`, `DCS = 2 s`                           |
@@ -29,14 +29,14 @@ from 1, row first. Each guide lists the sequences, their form and the call.
 | [Window and bell](protocols/window.md)                   | XTWINOPS, DECSLPP, DECSCPP, DECCOLM, DECSNLS, DECLL, DECSWBV, DECSMBV, BEL |
 | [Hyperlinks](protocols/hyperlinks.md)                    | OSC 8, 5525                                                   |
 | [Sized text](protocols/sized_text.md)                    | OSC 66                                                        |
-| [Images](protocols/images.md)                            | kitty graphics (ids, placements, virtual placements), sixel, OSC 1337 `File` |
+| [Images](protocols/images.md)                            | kitty graphics (ids, placements, virtual placements, indexed colors, reading), sixel, OSC 1337 `File` |
 | [Glyphs](protocols/glyphs.md)                            | glyph protocol (APC 25a1), DECDLD                             |
 | [Smooth scrolling](protocols/smooth_scrolling.md)        | OSC 2254                                                      |
 | [Clipboard](protocols/clipboard.md)                      | OSC 52, 5522                                                  |
 | [Contexts](protocols/contexts.md)                        | OSC 3008                                                      |
 | [Shell integration](protocols/shell_integration.md)      | OSC 133, 633, SetMark                                         |
 | [Working directory](protocols/working_directory.md)      | OSC 7, 9;9, 633 `P;Cwd`, 1337 `CurrentDir`                    |
-| [Notifications](protocols/notifications.md)              | OSC 9, 99, 777                                                |
+| [Notifications](protocols/notifications.md)              | OSC 9, 99 (icons, buttons, sounds, answers), 777              |
 | [Program status](protocols/program_status.md)            | OSC 7501, OSC 9;4                                             |
 | [Pointer shape](protocols/pointer_shape.md)              | OSC 22                                                        |
 | [User variables and badge](protocols/user_vars.md)       | OSC 1337 `SetUserVar`, `SetBadgeFormat`                       |
@@ -48,7 +48,9 @@ from 1, row first. Each guide lists the sequences, their form and the call.
   (`Grid::Event::Input`, `Text`, `Paste`, `Press`, `Scroll`, …).
 - Drag and drop (OSC 72), activation tokens (OSC 5524) and theme changes:
   `Grid::Surface` has them.
-- Control of right-to-left layout (mode 2501, BDSM).
+- Right-to-left layout and its controls (mode 2501, BDSM, SCP): not supported.
+- kitty remote control (DCS `@kitty-cmd`): not read; programs cannot drive
+  the terminal.
 - ReGIS and Tektronix drawing: `place_image`. Printing (MC): print `text`.
 - Kitty chunks and quotas: you hold the whole `Image`.
 - Scroll speed (DECSCLM, DECSSCLS): `smooth_region` scrolls as fast as you call

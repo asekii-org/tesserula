@@ -122,6 +122,9 @@ module Tesserula
       record UserVar, name : String, value : String?
       # The badge changed (`Terminal#badge=`).
       record Badge, format : String
+      # Keys go through the input method again, or no longer
+      # (`Terminal#input_method=`).
+      record InputMethod, on : Bool
       # The terminal asks its window for *action* (`Terminal#window_action`).
       record WindowOp, action : WindowAction
       # The terminal asks its window to move to *x*, *y* pixels
@@ -138,7 +141,7 @@ module Tesserula
                      Event::ColorsChanged | Event::Clipboard | Event::ClipboardRead | Event::ClipboardTypes |
                      Event::ContextStarted | Event::ContextEnded | Event::NotificationClosed | Event::WorkingDirectory | Event::Prompt |
                      Event::CommandFinished | Event::Notification | Event::StatusChanged |
-                     Event::PointerChanged | Event::UserVar | Event::Badge | Event::WindowOp |
+                     Event::PointerChanged | Event::UserVar | Event::Badge | Event::InputMethod | Event::WindowOp |
                      Event::WindowMove | Event::AttentionRequest | Event::LedsChanged
 
     @handlers = [] of Proc(AnyEvent, Nil)

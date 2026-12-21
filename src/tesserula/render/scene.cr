@@ -80,6 +80,8 @@ module Tesserula::Render
     getter text = [] of Array(Instance)
     # Slug's glyphs cut to their row: parts of taller text.
     getter clipped = [] of Array(Instance)
+    # The pixel columns, left and right, each of `clipped` is cut to.
+    getter clip_x = [] of Array({Int32, Int32})
     # Whether `rows`, `text`, `clipped` or `bg` changed since `GPU` last took them.
     property? changed = true
     # Pixels each row's drawing reaches, from the grid's top: its cells and
@@ -119,6 +121,7 @@ module Tesserula::Render
       @rows = Array.new(rows) { [] of Quad }
       @text = Array.new(rows) { [] of Instance }
       @clipped = Array.new(rows) { [] of Instance }
+      @clip_x = Array.new(rows) { [] of {Int32, Int32} }
       @changed = true
       @extents = Array.new(rows) { |y| cell_band(y) }
       @volatile = Array.new(rows, false)
@@ -146,6 +149,7 @@ module Tesserula::Render
         @rows.pop
         @text.pop
         @clipped.pop
+        @clip_x.pop
         @extents.pop
         @volatile.pop
       end
@@ -154,6 +158,7 @@ module Tesserula::Render
         @rows << [] of Quad
         @text << [] of Instance
         @clipped << [] of Instance
+        @clip_x << [] of {Int32, Int32}
         @extents << cell_band(y)
         @volatile << false
       end
@@ -217,6 +222,7 @@ module Tesserula::Render
       slide(@rows, top, bot, n) { |row| row.map!(&.moved(0, dy)) }
       slide(@text, top, bot, n) { |row| Scene.move(row, 0, dy) }
       slide(@clipped, top, bot, n) { |row| Scene.move(row, 0, dy) }
+      slide(@clip_x, top, bot, n) { }
       @changed = true
       vol = @volatile
       ext = @extents

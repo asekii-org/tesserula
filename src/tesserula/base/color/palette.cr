@@ -54,10 +54,12 @@ module Tesserula
     # The mouse pointer's colors (OSC 13, OSC 14).
     POINTER_FOREGROUND = 268_u32
     POINTER_BACKGROUND = 269_u32
+    # The color a visual bell flashes in (OSC 21 `visual_bell`).
+    VISUAL_BELL = 270_u32
 
     # Default extra colors, in index order; nil leaves a color unset.
     EXTRA_COLORS = ["#cccccc", "#555555", "#e5e5e5", "#000000", nil, nil, nil,
-                    nil, nil, nil, nil, nil, nil, nil] of String?
+                    nil, nil, nil, nil, nil, nil, nil, nil] of String?
 
     # How colors 16-255 are made.
     enum Generation

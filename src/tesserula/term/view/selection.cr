@@ -7,6 +7,7 @@ class Tesserula::Terminal::View
     {"select_all", "ctrl+shift+a", "Select all", "Select the history and the screen"},
     {"search", "ctrl+shift+f", "Search", "Search the history and the screen"},
     {"copy_mode", "ctrl+shift+space", "Copy mode", "Select text with the keyboard"},
+    {"hints", "ctrl+shift+e", "Hints", "Label links, paths and hashes to open or copy"},
   }
 
   # Presses at one cell within this many milliseconds count as one click
@@ -65,6 +66,7 @@ class Tesserula::Terminal::View
     when "select_all" then @terminal.select_all
     when "search"     then searching? ? close_search : open_search
     when "copy_mode"  then copying? ? stop_copy_mode : start_copy_mode
+    when "hints"      then hinting? ? stop_hints : start_hints
     end
     true
   end

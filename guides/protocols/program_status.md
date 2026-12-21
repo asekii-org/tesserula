@@ -26,7 +26,13 @@ term.clear_status
   below it. Title and message come base64-encoded.
 - Each change emits `Event::StatusChanged`, with nil for a cleared status. Your
   app acts on it; see [The host](../host.md).
+- A `Terminal::View` draws the progress of the status with id `""` as a line
+  along its top: blue while working, yellow while blocked, red across all on
+  an error.
 - `tesserula/vt` drops unfinished statuses at a new prompt and when the program
   exits, and finished ones on `Emulator#dismiss_statuses`.
+- A program written in Crystal builds reports with `VT::Report.status` and
+  `VT::Report.clear_status` (`require "tesserula/vt/report"`), which raise
+  for one a terminal would drop.
 
 Back to [Protocols](../protocols.md).

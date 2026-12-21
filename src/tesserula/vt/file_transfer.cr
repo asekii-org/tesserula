@@ -19,9 +19,8 @@ module Tesserula::VT
   # ```
   #
   # Relative paths and paths starting with `~` are taken from the home
-  # directory. Delta (rsync) transfers are not supported: files sent here
-  # arrive whole, and a program asking for a delta of a file it reads
-  # gets `EINVAL` for that file.
+  # directory. Delta (rsync) transfers update a file that already exists
+  # on the other side by sending only what changed.
   class FileTransfer
     # What a program asks to do with the files of this machine.
     enum Access
@@ -64,9 +63,10 @@ module Tesserula::VT
     def on_request(&@request : Request -> Nil) : Nil
     end
 
-    # Returns true while a program waits for file data `#pump` sends.
+    # Returns true while a program waits for file data or signatures
+    # `#pump` sends.
     def pending? : Bool
-      @reads.each_value.any?(&.sending?)
+      @reads.each_value.any?(&.sending?) || @writes.each_value.any?(&.signing?)
     end
 
     # Carries out *command*, the text after `5113;`. Commands that do not
@@ -111,6 +111,12 @@ module Tesserula::VT
     # bytes of it; returns `#pending?`.
     def pump(limit : Int32 = 1 << 20) : Bool
       sent = 0
+      @writes.each_value.select(&.signing?).to_a.each do |s|
+        while sent < limit && (cmd = next_signature(s))
+          sent += cmd.data.size
+          send(cmd)
+        end
+      end
       @reads.each_value.select(&.sending?).to_a.each do |s|
         while sent < limit && (cmd = next_chunk(s))
           sent += cmd.data.size
@@ -158,7 +164,9 @@ module Tesserula::VT
           Dir.mkdir_p(f.name)
           ack(s, Status.new("OK", file_id: f.file_id, name: f.name))
         else
-          ack(s, Status.new("STARTED", file_id: f.file_id, name: f.name, size: f.existing_size))
+          delta = cmd.rsync? && s.quiet < 1 && f.patchable?
+          ack(s, Status.new("STARTED", file_id: f.file_id, name: f.name, size: f.existing_size, rsync: delta))
+          s.sign(f) if delta
         end
       when .data?, .end_data?
         return unless f = s.files[cmd.file_id]?
@@ -196,7 +204,7 @@ module Tesserula::VT
           list(s) if s.accepted? && s.complete?
         end
       when .data?, .end_data?
-        raise Failure.new("EINVAL", "Delta transfers are not supported", cmd.file_id)
+        s.add_signature(cmd)
       else
         drop(s)
       end
@@ -225,6 +233,18 @@ module Tesserula::VT
       end
       send(Status.new("OK", name: FileTransfer.home).command(s.id))
       s.listed = true
+    end
+
+    private def next_signature(s : Incoming) : Command?
+      cmd = s.next_signature
+      cmd.id = s.id if cmd
+      cmd
+    rescue ex : Failure
+      error(s, ex.status)
+      nil
+    rescue ex : File::Error | IO::Error | RuntimeError
+      error(s, Status.os(ex, "Failed to read the signature", ""))
+      nil
     end
 
     private def next_chunk(s : Outgoing) : Command?
@@ -404,7 +424,7 @@ module Tesserula::VT
     #
     # A status reply: `CODE` or `CODE:message`.
     record Status, code : String, message : String = "", file_id : String = "",
-      name : String = "", size : Int64 = -1_i64 do
+      name : String = "", size : Int64 = -1_i64, rsync : Bool = false do
       # Returns the status of *ex*, named by its errno.
       def self.os(ex : Exception, message : String, file_id : String = "") : Status
         code = ex.as?(RuntimeError).try(&.os_error).try(&.to_s) || "EIO"
@@ -416,6 +436,7 @@ module Tesserula::VT
         c.status = @message.empty? ? @code : "#{@code}:#{@message}"
         c.name = @name
         c.size = @size
+        c.rsync = @rsync
         c
       end
     end
@@ -460,6 +481,43 @@ module Tesserula::VT
       getter files = {} of String => DestFile
       # The symlinks this transfer made: nothing is written through them.
       @symlinks = Set(String).new
+      # Files whose signature `#next_signature` still sends.
+      @signing = Deque({DestFile, Delta::Signer}).new
+
+      def signing? : Bool
+        accepted? && !@signing.empty?
+      end
+
+      # Sends the signature of *f*'s existing file before its delta comes.
+      def sign(f : DestFile) : Nil
+        @signing << {f, f.start_patch}
+      rescue ex : File::Error
+        f.fail
+        raise Failure.new(ex.os_error.try(&.to_s) || "EIO", "Failed to open the file to read its signature", f.file_id)
+      end
+
+      # Returns the next part of a signature, `end_data` with the last.
+      def next_signature : Command?
+        while entry = @signing.first?
+          f, signer = entry
+          if f.failed?
+            @signing.shift
+            next
+          end
+          chunk = IO::Memory.new
+          begin
+            more = signer.write(chunk, CHUNK - Delta::HEADER - Delta::BLOCK_SIGNATURE)
+          rescue ex : File::Error | IO::Error
+            @signing.shift
+            f.fail
+            raise Failure.new(ex.os_error.try(&.to_s) || "EIO", "Failed to read the signature", f.file_id)
+          end
+          @signing.shift unless more
+          cmd = Command.new(more ? Action::Data : Action::EndData, file_id: f.file_id)
+          cmd.data = chunk.to_slice
+          return cmd
+        end
+      end
 
       def start_file(cmd : Command) : DestFile
         raise Failure.new("EINVAL", "The file_id #{cmd.file_id} already exists", cmd.file_id) if @files.has_key?(cmd.file_id)
@@ -492,6 +550,7 @@ module Tesserula::VT
       end
 
       def close : Nil
+        @signing.clear
         @files.each_value(&.close)
       end
 
@@ -520,6 +579,12 @@ module Tesserula::VT
       @inflater : Inflater?
       @io : IO::FileDescriptor? = nil
       @target = IO::Memory.new
+      # A delta transfer: the existing file, the block size of its
+      # signature, and the patcher writing to the temporary file `@io`.
+      @source : IO::FileDescriptor? = nil
+      @block_size = 0
+      @patcher : Delta::Patcher? = nil
+      @temp : String? = nil
 
       def initialize(cmd : Command)
         @name = FileTransfer.resolve(cmd.name)
@@ -544,6 +609,24 @@ module Tesserula::VT
         @existing.try(&.size) || -1_i64
       end
 
+      # Returns whether a delta can update the existing file: a regular
+      # file with no other links, which a temporary file replaces.
+      def patchable? : Bool
+        st = @existing
+        !st.nil? && @kind.regular? && st.regular? && st.nlink == 1
+      end
+
+      # Opens the existing file for its signature and the delta.
+      def start_patch : Delta::Signer
+        flags = LibC::O_RDONLY | LibC::O_CLOEXEC | LibC::O_NOFOLLOW
+        fd = LibC.open(@name.check_no_null_byte, flags)
+        raise File::Error.from_errno("Failed to open the file", file: @name) if fd < 0
+        source = @source = IO::FileDescriptor.new(fd)
+        signer = Delta::Signer.new(source, source.info.size)
+        @block_size = signer.block_size
+        signer
+      end
+
       def check_destination : Nil
         return if directory? || !(st = @existing)
         is_dir = st.directory?
@@ -556,6 +639,7 @@ module Tesserula::VT
         raise Failure.new("EISDIR", "Cannot write data to a directory entry", @file_id) if directory?
         raise Failure.new("EINVAL", "Cannot write to a closed file", @file_id) if @closed
         if @kind.regular?
+          return patch(data, last) if @source
           io = @io ||= create
           if inf = @inflater
             inf.feed(data) { |chunk| io.write(chunk) }
@@ -583,8 +667,43 @@ module Tesserula::VT
         @closed = true
         @io.try &.close
         @io = nil
+        @source.try &.close
+        @source = nil
+        @patcher = nil
+        @temp.try { |t| File.delete?(t) }
+        @temp = nil
         @inflater.try &.close
         @inflater = nil
+      end
+
+      # Applies the next part of a delta; at the *last* the temporary
+      # file replaces the old one.
+      private def patch(data : Bytes, last : Bool) : Nil
+        patcher = @patcher ||= begin
+          dir = File.dirname(@name)
+          io = File.tempfile(".#{File.basename(@name)}", ".part", dir: dir)
+          @temp = io.path
+          @io = io
+          Delta::Patcher.new(@source.not_nil!, io, @block_size)
+        end
+        io = @io.not_nil!
+        if inf = @inflater
+          inf.feed(data) { |chunk| patcher.feed(chunk) }
+        else
+          patcher.feed(data)
+        end
+        @written = io.pos.to_i64
+        return unless last
+        raise Failure.new("EINVAL", "The compressed data ends early", @file_id) if (inf = @inflater) && !inf.done?
+        patcher.finish
+        temp = @temp.not_nil!
+        File.chmod(temp, (@existing.not_nil!.mode & 0o7777).to_i) if @permissions == -1
+        File.rename(temp, @name)
+        @temp = nil
+        close
+        apply_metadata
+      rescue ex : Failure
+        raise Failure.new(ex.status.code, ex.status.message, @file_id)
       end
 
       def apply_metadata(nofollow : Bool = false) : Nil
@@ -666,14 +785,20 @@ module Tesserula::VT
       # Queues the file *cmd* asks for; only listed paths may be read.
       def queue(cmd : Command) : Nil
         raise Failure.new("EINVAL", "Too many queued files", cmd.file_id) if @queue.size > 32768
-        raise Failure.new("EINVAL", "Delta transfers are not supported", cmd.file_id) if cmd.rsync?
         path = FileTransfer.resolve(cmd.name)
         raise Failure.new("EPERM", "#{path} was not listed", cmd.file_id) unless @allowed.includes?(path)
-        @queue << SourceFile.new(cmd.file_id, path, cmd.zlib?)
+        @queue << SourceFile.new(cmd.file_id, path, cmd.zlib?, cmd.rsync?)
+      end
+
+      # Takes signature data for a queued delta file.
+      def add_signature(cmd : Command) : Nil
+        f = @queue.find { |q| q.file_id == cmd.file_id }
+        raise Failure.new("EINVAL", "Signature data for unknown file_id: #{cmd.file_id}", cmd.file_id) unless f
+        f.add_signature(cmd.data, cmd.action.end_data?)
       end
 
       def sending? : Bool
-        @listed && accepted? && (!@active.nil? || !@queue.empty?)
+        @listed && accepted? && (!@active.nil? || @queue.any?(&.ready?))
       end
 
       def active_file_id : String
@@ -682,7 +807,7 @@ module Tesserula::VT
 
       def next_chunk : Command?
         touch
-        f = @active ||= @queue.shift?
+        f = @active ||= @queue.index(&.ready?).try { |i| @queue.delete_at(i) }
         return unless f
         cmd = f.next_chunk
         if cmd.action.end_data?
@@ -709,18 +834,38 @@ module Tesserula::VT
       @pos = 0
       @eof = false
       @buf = Bytes.new(64 * 1024)
+      # A delta file: the signature arrives before the delta goes.
+      @differ : Delta::Differ? = nil
+      @waiting = false
 
-      def initialize(@file_id : String, path : String, zlib : Bool)
+      def initialize(@file_id : String, path : String, zlib : Bool, rsync : Bool = false)
         st = FileTransfer.lstat(path) || raise File::Error.from_errno("Failed to read the file", file: path)
         raise Failure.new("EINVAL", "Cannot send a directory", @file_id) if st.directory?
+        @waiting = rsync
         if st.symlink?
           @out.write(File.readlink(path).to_slice)
           @eof = true
         else
           io = @io = File.open(path, "rb")
+          @differ = Delta::Differ.new(io) if rsync
           @deflater = Compress::Zlib::Writer.new(@out) if zlib
           io
         end
+      end
+
+      # Returns whether the file can go: not waiting for its signature.
+      def ready? : Bool
+        !@waiting
+      end
+
+      def add_signature(data : Bytes, last : Bool) : Nil
+        raise Failure.new("EINVAL", "Signature data for a file that is not using rsync: #{@file_id}", @file_id) unless @waiting
+        begin
+          @differ.try &.add_signature(data, last)
+        rescue ex : Failure
+          raise Failure.new(ex.status.code, ex.status.message, @file_id)
+        end
+        @waiting = false if last
       end
 
       # Returns the next `data` command, or `end_data` with the last
@@ -748,6 +893,22 @@ module Tesserula::VT
 
       private def fill : Nil
         io = @io.not_nil!
+        if differ = @differ
+          delta = IO::Memory.new
+          more = differ.write(delta, @buf.size)
+          @out.seek(0, IO::Seek::End)
+          if d = @deflater
+            d.write(delta.to_slice)
+            more ? d.flush : d.close
+          else
+            @out.write(delta.to_slice)
+          end
+          unless more
+            @eof = true
+            close
+          end
+          return
+        end
         n = io.read(@buf)
         if n == 0
           @eof = true
@@ -949,3 +1110,6 @@ module Tesserula::VT
     end
   end
 end
+
+require "./file_transfer/xxh3"
+require "./file_transfer/delta"

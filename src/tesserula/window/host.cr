@@ -97,11 +97,22 @@ class Tesserula::Window
   end
 
   private def note_arguments(note : Terminal::Notification, picture : String?, number : String?) : Array(String)
-    list = ["--app-name=#{@app_id}", "--icon=#{picture || note.icon || @app_id}", "--print-id", "--wait",
+    icon = picture || note.icon
+    list = ["--app-name=#{note.app_name || @app_id}", "--print-id", "--wait",
             "--urgency=#{note.urgency.to_s.downcase}", "--action=default=Open"]
+    # The app icon goes as the icon, the notification's own as its image.
+    if app_icon = note.app_icon
+      list << "--icon=#{app_icon}"
+      icon.try { |name| list << "--hint=string:image-path:#{name}" }
+    else
+      list << "--icon=#{icon || @app_id}"
+    end
     note.buttons.each_with_index { |label, i| list << "--action=#{i}=#{label}" }
     note.timeout.try { |time| list << "--expire-time=#{time.total_milliseconds.to_i}" }
-    note.sound.try { |sound| list << "--hint=string:sound-name:#{sound}" }
+    case sound = note.sound
+    when "silent" then list << "--hint=boolean:suppress-sound:true"
+    when String   then list << "--hint=string:sound-name:#{sound}"
+    end
     list << "--replace-id=#{number}" if number
     # Desktops read the body as markup.
     title, body = note.title.empty? ? {note.body, ""} : {note.title, note.body}
@@ -118,6 +129,7 @@ class Tesserula::Window
         # The desktop closes it now: one of the same id shown from here on must
         # not take its place.
         retire(note, shown)
+        @surface.request_attention if note.focus?
         @surface.update { note.activated(line.to_i?) }
       end
     end

@@ -326,6 +326,20 @@ module Tesserula::Grid
       colors
     end
 
+    # Returns whether keys typed into the region go through the input method
+    # while it has the focus; on by default.
+    getter? input_method = true
+
+    # Lets keys typed into the region go through the input method, or, off,
+    # arrive as typed.
+    def input_method=(on : Bool) : Bool
+      unless on == @input_method
+        @input_method = on
+        @surface.invalidate
+      end
+      on
+    end
+
     # Sets the mouse pointer shape over the region; nil takes the parent's.
     def pointer=(shape : PointerShape?) : PointerShape?
       unless shape == @pointer

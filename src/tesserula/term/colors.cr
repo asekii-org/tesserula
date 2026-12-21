@@ -24,6 +24,8 @@ module Tesserula
       @set = {} of UInt32 => Palette::RGB
       @defaults = {} of UInt32 => Palette::RGB
       @saved = Array(Hash(UInt32, Palette::RGB)?).new(MAX_SAVED, nil)
+      # The colors made to take theirs from the text.
+      @dynamic = Set(UInt32).new
 
       # Returns the slot `#push` saved in last and `#pop` did not empty, 0
       # when there is none.
@@ -112,10 +114,43 @@ module Tesserula
         end
       {% end %}
 
+      # Returns the color a visual bell flashes in, nil to show the view in
+      # reverse video.
+      def visual_bell : Palette::RGB?
+        @set[Palette::VISUAL_BELL]?
+      end
+
+      # Sets the color a visual bell flashes in.
+      def visual_bell=(color : Color | String | Int32 | Nil)
+        put(Palette::VISUAL_BELL, color)
+      end
+
+      # Makes color *index* of `Palette` take its color from the text, until
+      # it is set or reset: the cursor (`Palette::CURSOR`) that of the text
+      # under it, the cursor's text (`Palette::REVERSE_CURSOR`) that text's
+      # background, selections and visual bells show in reverse video. Raises
+      # `ArgumentError` for other colors.
+      def dynamic(index : UInt32) : Nil
+        unless index.in?(Palette::CURSOR, Palette::REVERSE_CURSOR, Palette::SELECTION_BACKGROUND,
+                 Palette::SELECTION_FOREGROUND, Palette::VISUAL_BELL)
+          raise ArgumentError.new("color #{index} cannot be dynamic")
+        end
+        @set.delete(index)
+        return unless @dynamic.add?(index)
+        @on_change.call
+      end
+
+      # Returns whether color *index* takes its color from the text
+      # (`#dynamic`).
+      def dynamic?(index : UInt32) : Bool
+        @dynamic.includes?(index)
+      end
+
       # Takes every color back to the theme's.
       def reset : Nil
-        return if @set.empty?
+        return if @set.empty? && @dynamic.empty?
         @set.clear
+        @dynamic.clear
         @on_change.call
       end
 
@@ -182,6 +217,11 @@ module Tesserula
       end
 
       private def put(index : UInt32, color : Color | Palette::RGB | String | Int32 | Nil) : Nil
+        if @dynamic.delete(index)
+          @set.delete(index)
+          @set[index] = resolve(color) if color
+          return @on_change.call
+        end
         if color.nil?
           return unless @set.delete(index)
         else
@@ -204,6 +244,7 @@ module Tesserula
     # Returns the colors changed from the theme's.
     getter colors : Colors do
       Colors.new do
+        @graphics.try &.recolor
         damage
         emit Event::ColorsChanged.new
       end

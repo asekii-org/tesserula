@@ -176,6 +176,161 @@ describe Terminal::View do
     view.terminal.view_offset.should eq 3
   end
 
+  it "draws the badge over the top right, its variables filled in" do
+    surface = Grid::Surface.new(20, 10)
+    view = Terminal::View.new(surface.root)
+    badge = -> { surface.root.canvas.blocks.find(&.text.starts_with?("on")) }
+    view.terminal.set_user_var("branch", "main")
+    view.terminal.badge = "on \\(user.branch)"
+    frame(surface)
+    b = badge.call.not_nil!
+    {b.text, b.x, b.y, b.cols, b.rows}.should eq({"on main", 10, 0, 10, 2})
+    view.terminal.set_user_var("branch", "dev")
+    view.terminal.write("x\n" * 12)
+    frame(surface)
+    badge.call.not_nil!.text.should eq "on dev"
+    surface.root.canvas.blocks.size.should eq 1
+    view.terminal.badge = ""
+    frame(surface)
+    badge.call.should be_nil
+  end
+
+  it "draws the reported progress along the top" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    bar = -> { surface.root.canvas.pictures.map { |p| {p.cols, p.area[2]} } }
+    view.terminal.report_status(:working, progress: 40)
+    frame(surface)
+    bar.call.should eq [{8, 8.0}]
+    view.terminal.report_status(:working, id: "sub", progress: 90)
+    view.terminal.report_status(:error)
+    frame(surface)
+    bar.call.should eq [{20, 20.0}]
+    view.terminal.report_status(:done)
+    frame(surface)
+    bar.call.should be_empty
+  end
+
+  it "labels links, URLs, paths and hashes to open or copy" do
+    hand = Hand.new(40, 5)
+    opened = [] of String
+    hand.view.on_link { |link| opened << link.uri }
+    hand.term.link("https://ex.org/d", &.write("docs"))
+    hand.term.write(" see /etc/hosts\nurl https://example.org/a.\ncommit 1a2b3c4d")
+    hand.draw
+    hand.surface.key(Tesserula::KeyEvent.new(code: 'e'.ord.to_u32, mods: Tesserula::Mods::Control | Tesserula::Mods::Shift))
+    hand.view.hinting?.should be_true
+    hand.view.hints.map { |h| {h.label, h.text, h.x, h.y} }.should eq [
+      {"a", "1a2b3c4d", 7, 2}, {"s", "https://example.org/a", 4, 1}, {"d", "https://ex.org/d", 0, 0},
+      {"f", "/etc/hosts", 9, 0},
+    ]
+    hand.draw
+    canvas = hand.surface.root.canvas
+    canvas.cells[2 * 40 + 7].rune.should eq 'a'.ord
+    hand.type("s")
+    hand.view.hinting?.should be_false
+    opened.should eq ["https://example.org/a"]
+    hand.draw
+    canvas.cells[2 * 40 + 7].rune.should eq '1'.ord
+    hand.view.start_hints
+    hand.type("D")
+    hand.view.start_hints
+    hand.type("xf")
+    hand.copied.should eq ["https://ex.org/d", "/etc/hosts"]
+    hand.view.start_hints
+    hand.key(:escape)
+    hand.view.hinting?.should be_false
+    hand.typed.should be_empty
+  end
+
+  it "tints the background of remote and elevated output" do
+    shown = Shown.new(10, 6)
+    t = shown.term
+    t.write("local\n")
+    t.start_context(:remote, hostname: "far")
+    t.write("far\n")
+    t.start_context(:elevate, user: "root")
+    t.write("root\n")
+    t.end_context
+    t.write("far\n")
+    t.end_context
+    t.write("local")
+    shown.show
+    black = {0_u8, 0_u8, 0_u8}
+    colors = (0..4).map { |y| shown.color(8, y) }
+    colors[0].should eq black
+    colors[4].should eq black
+    colors[1].should_not eq black
+    colors[3].should eq colors[1]
+    colors[2].should_not eq colors[1]
+    colors[2].should_not eq black
+    colors[2][0].should be > colors[2][2]
+  end
+
+  it "keeps search matches visible in tinted rows" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    view.terminal.start_context(:remote)
+    view.terminal.write("find me")
+    view.terminal.search("me")
+    frame(surface)
+    bg = ->(x : Int32) { surface.styles[surface.root.canvas.cells[x].style].bg }
+    bg.call(5).should_not eq bg.call(2)
+    bg.call(5).should eq Tesserula::Color.index(208)
+  end
+
+  it "paints the badge" do
+    shown = Shown.new(20, 10)
+    lit = -> { (10...20).sum { |x| (0...2).count { |y| (0..4).any? { |i| shown.color(x, y, 0.5, i / 5).sum(&.to_i) > 0 } } } }
+    shown.show
+    lit.call.should eq 0
+    shown.term.badge = "MMMM"
+    shown.show
+    lit.call.should be > 4
+  end
+
+  it "hides the badge and the progress bar under a region over the view" do
+    shown = Shown.new(20, 10)
+    shown.term.badge = "MMMM"
+    shown.term.report_status(:working, progress: 100)
+    shown.surface.root.add("cover") { |w, h| {0, 0, w, h} }
+    shown.show
+    lit = (0...20).count { |x| (0...2).any? { |y| (0..4).any? { |i| shown.color(x, y, 0.5, i / 5).sum(&.to_i) > 0 } } }
+    lit.should eq 0
+    shown.color(1, 0, dy: 0.05).should eq({0, 0, 0})
+  end
+
+  it "paints the progress bar over the top of the first row" do
+    shown = Shown.new(10, 2)
+    shown.term.report_status(:working, progress: 50)
+    shown.show
+    blue = shown.surface.theme.rgba(Tesserula::Color.index(4))
+    shown.color(1, 0, dy: 0.05).should eq({(blue & 0xff).to_u8, ((blue >> 8) & 0xff).to_u8, ((blue >> 16) & 0xff).to_u8})
+    shown.color(1, 0).should eq({0, 0, 0})
+    shown.color(7, 0, dy: 0.05).should eq({0, 0, 0})
+  end
+
+  it "underlines the hyperlink under the pointer while links open" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.terminal.link("https://example.org", &.write("ab"))
+    view.terminal.write(" c")
+    underline = ->(x : Int32) { surface.styles[surface.root.canvas.cells[x].style].attr.underline_style }
+    pointed = ->(x : Int32) { surface.motion(x, 0, 0.5, 0.5, Tesserula::Mods::None) }
+    frame(surface)
+    pointed.call(0)
+    frame(surface)
+    underline.call(0).none?.should be_true
+    view.on_link { }
+    pointed.call(1)
+    frame(surface)
+    {underline.call(0), underline.call(1), underline.call(3)}.should eq({Tesserula::UnderlineStyle::Single,
+                                                                         Tesserula::UnderlineStyle::Single, Tesserula::UnderlineStyle::None})
+    pointed.call(3)
+    frame(surface)
+    underline.call(0).none?.should be_true
+  end
+
   it "scrolls rows with the wheel and pixels with a touchpad, which glides on" do
     surface = Grid::Surface.new(10, 4)
     view = Terminal::View.new(surface.root)
@@ -238,6 +393,26 @@ describe Terminal::View do
     frame(surface)
     line(surface, 0).should eq "x"
     other.closed?.should be_false
+  end
+
+  it "draws pieces of sized text, cut to their cells" do
+    surface = Grid::Surface.new(10, 3)
+    view = Terminal::View.new(surface.root)
+    term = view.terminal
+    term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1})
+    term.write_sized("B", scale: 2, width: 1)
+    frame(surface)
+    surface.root.canvas.blocks.map { |b| {b.x, b.y, b.cols, b.rows, b.text, b.part, b.top} }
+      .should eq [{0, -1, 2, 2, "A", {0, 1, 2, 1}, 0}, {2, 0, 2, 2, "B", nil, 0}]
+  end
+
+  it "lets the terminal turn its region's input method off" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.terminal.input_method = false
+    surface.root.input_method?.should be_false
+    view.terminal.input_method = true
+    surface.root.input_method?.should be_true
   end
 
   it "draws double size rows" do
@@ -440,6 +615,25 @@ describe Terminal::View do
     shown.surface.run_timers(Tesserula.now_ms + 1000)
     shown.show
     shown.color(2, 0).should eq BLACK
+    term.colors.visual_bell = "#00ff00"
+    term.bell
+    shown.show
+    shown.color(2, 0).should eq GREEN
+  end
+
+  it "gives a dynamic cursor the colors of the text under it" do
+    shown = Shown.new(6, 2)
+    term = shown.term
+    term.write(" ", Terminal::Pen.new(fg: "#ff0000", bg: "#0000ff"))
+    term.move_to(0, 0)
+    term.colors.cursor = "#00ff00"
+    shown.surface.focus(shown.surface.root)
+    shown.embed.active = true
+    shown.show
+    shown.color(0, 0).should eq GREEN
+    term.colors.dynamic(Tesserula::Palette::CURSOR)
+    shown.show
+    shown.color(0, 0).should eq RED
   end
 
   describe "selecting" do

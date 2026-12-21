@@ -27,7 +27,8 @@ module Tesserula::Render
   # high with the baseline *ascent* below its top. A clipped row keeps
   # what falls in *clip_top*...*clip_bot* (a slice of a taller box).
   record Layout, x0 : Int32, cell_w : Int32, top : Int32, height : Int32, ascent : Int32,
-    sx : Float64, sy : Float64, clip : Bool = false, clip_top : Int32 = 0, clip_bot : Int32 = 0 do
+    sx : Float64, sy : Float64, clip : Bool = false, clip_top : Int32 = 0, clip_bot : Int32 = 0,
+    clip_left : Int32 = Int32::MIN, clip_right : Int32 = Int32::MAX do
     def scaled? : Bool
       sx != 1.0 || sy != 1.0
     end

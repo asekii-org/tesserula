@@ -206,7 +206,8 @@ module Tesserula::VT::Tmux
     private def handle(n : Notification::Any) : Nil
       case n
       in Notification::Reply
-        @replies.shift?.try &.call(n)
+        # Commands tmux started with reply before it reads this client's.
+        @replies.shift?.try &.call(n) if n.client || !@started
       in Notification::Output
         if (p = @panes[n.pane]?) && !p.loading?
           p.emulator.feed(n.data)

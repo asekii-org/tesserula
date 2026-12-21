@@ -49,6 +49,23 @@ describe "tmux control mode" do
     String.new(t.take_output).should eq "send-keys -H -t %4 1b 5b 31 3b 31 52\n"
   end
 
+  it "skips the replies to commands tmux started with" do
+    t = term(80, 24)
+    t.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n%begin 1 2 0\n%end 1 2 0\n")
+    session = t.tmux.not_nil!
+    t.feed("%begin 2 3 1\n%end 2 3 1\n")
+    t.feed("%begin 3 4 1\n@1 1 0 #{layout("80x24,0,0,1")} sh\n%end 3 4 1\n")
+    session.windows.map(&.panes).should eq [[1]]
+  end
+
+  it "tells tmux the terminal's new size" do
+    t = term(80, 24)
+    t.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n")
+    t.take_output
+    t.resize(60, 20)
+    String.new(t.take_output).should contain "refresh-client -C 60,20\n"
+  end
+
   it "sends keys to a pane as hex" do
     t = term(80, 24)
     t.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n")

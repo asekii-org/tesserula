@@ -108,6 +108,9 @@ class Tesserula::VT::Emulator
     # (?5523): detailed mouse reports (kitty): serials, pixel positions,
     # held buttons, times, click counts, scroll details, enter and leave.
     MouseDetailed
+    # (?737769, foot; ?8441, RLogin): keys go through the input method
+    # (`Terminal#input_method?`); off, they arrive as typed.
+    InputMethod
     # (?8452): after a sixel image the cursor goes right of it on its
     # last row, not below it.
     SixelCursorRight
@@ -183,7 +186,9 @@ class Tesserula::VT::Emulator
     ModeInfo.new(2501, true, Mode::BidiAutodetect),
     ModeInfo.new(5522, true, Mode::PasteEvents),
     ModeInfo.new(5523, true, Mode::MouseDetailed),
+    ModeInfo.new(8441, true, Mode::InputMethod, on: true),
     ModeInfo.new(8452, true, Mode::SixelCursorRight),
+    ModeInfo.new(737769, true, Mode::InputMethod, on: true),
     ModeInfo.new(19997, true, Mode::TermiosSignals),
   ]
   private MODES_BY_NUMBER = MODES.to_h { |info| { {info.number, info.dec}, info } }
@@ -251,19 +256,19 @@ class Tesserula::VT::Emulator
   end
 
   private def sm(p : Params) : Nil
-    p.each { |n| set_mode(n, false, true) }
+    p.each_wide { |n| set_mode(n, false, true) }
   end
 
   private def rm(p : Params) : Nil
-    p.each { |n| set_mode(n, false, false) }
+    p.each_wide { |n| set_mode(n, false, false) }
   end
 
   private def decset(p : Params) : Nil
-    p.each { |n| set_mode(n, true, true) }
+    p.each_wide { |n| set_mode(n, true, true) }
   end
 
   private def decrst(p : Params) : Nil
-    p.each { |n| set_mode(n, true, false) }
+    p.each_wide { |n| set_mode(n, true, false) }
   end
 
   # XTSAVE: saves the private modes given, every side-effect-free one
@@ -272,7 +277,7 @@ class Tesserula::VT::Emulator
     if p.empty?
       MODES.each { |info| save_mode(info) if info.dec && !info.fixed && !UNSAVED.includes?(info.target) }
     else
-      p.each { |n| MODES_BY_NUMBER[{n, true}]?.try { |info| save_mode(info) } }
+      p.each_wide { |n| MODES_BY_NUMBER[{n, true}]?.try { |info| save_mode(info) } }
     end
   end
 
@@ -283,7 +288,7 @@ class Tesserula::VT::Emulator
       @terminal.restore_modes
       @saved_modes.each { |n, on| set_mode(n, true, on) }
     else
-      p.each do |n|
+      p.each_wide do |n|
         next unless info = MODES_BY_NUMBER[{n, true}]?
         target = info.target
         if target.is_a?(Terminal::Mode)
@@ -335,6 +340,7 @@ class Tesserula::VT::Emulator
     when .visibility_reports?   then visibility_report if on
     when .in_band_resize?       then size_report if on
     when .synchronized_output?  then hold_update(on)
+    when .input_method?         then @terminal.input_method = on
     end
   end
 
@@ -372,11 +378,11 @@ class Tesserula::VT::Emulator
   # ---- DECRQM
 
   private def decrqm(p : Params) : Nil
-    mode_report(p[0], false)
+    mode_report(p.wide(0), false)
   end
 
   private def decrqm_dec(p : Params) : Nil
-    mode_report(p[0], true)
+    mode_report(p.wide(0), true)
   end
 
   private def mode_report(n : Int32, dec : Bool) : Nil

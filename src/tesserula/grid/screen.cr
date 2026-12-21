@@ -14,7 +14,7 @@ module Tesserula::Grid
 
     # A big text and the rows, top inclusive and bottom exclusive, its
     # region shows.
-    record Big, block : Render::Block, top : Int32, bottom : Int32
+    record Big, block : Render::Block, top : Int32, bottom : Int32, owner : Int32 = -1
 
     # The cursor's cell, shape, whether it is drawn solid and its color
     # (RGBA), moved *dx*, *dy* pixels and clipped to the cells *clip* (x0,
@@ -96,6 +96,7 @@ module Tesserula::Grid
       @idle.clear
       @idle_carets.clear
       draw(top, 0, 0, @cols, @rows)
+      @bigs.reject! { |big| covered?(big) }
       slide
       show_pictures
       place_caret(surface)
@@ -149,11 +150,12 @@ module Tesserula::Grid
       canvas.blocks.each do |b|
         bx = b.x - dx
         by = b.y - dy
-        next if bx < x0 || bx + b.cols > x1 || by + b.rows <= y0 || by >= y1
+        left, top, right, bottom = b.drawn
+        next if left - dx < x0 || right - dx > x1 || bottom - dy <= y0 || top - dy >= y1
         l = @looks[b.style]
         block = Render::Block.new(bx, by, b.cols, b.rows, b.text, b.scale, l.attr, l.fg, l.ul, l.overline,
-          align(b.halign), align(b.valign))
-        @bigs << Big.new(block, y0, y1)
+          align(b.halign), align(b.valign), b.part)
+        @bigs << Big.new(block, y0, y1, idx)
       end
       canvas.pictures.each do |p|
         s = r.surface
@@ -170,6 +172,17 @@ module Tesserula::Grid
         end
       end
       r.each_child { |c| draw(c, x0, y0, x1, y1) }
+    end
+
+    # Whether a region drawn later covers a cell of *big* that its own region
+    # shows: a big text is drawn whole, or not at all.
+    private def covered?(big : Big) : Bool
+      left, top, right, bottom = big.block.drawn
+      y0 = Math.max(top, big.top)
+      y1 = Math.min(bottom, big.bottom)
+      x0 = Math.max(left, 0)
+      x1 = Math.min(right, @cols)
+      (y0...y1).any? { |y| (x0...x1).any? { |x| @owners[y * @cols + x] != big.owner } }
     end
 
     # The cell at *x*, *y* of *canvas*, half of a wide cell blanked at the

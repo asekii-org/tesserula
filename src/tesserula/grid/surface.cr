@@ -1032,11 +1032,11 @@ module Tesserula::Grid
 
     # :nodoc:
     def scroll(col : Int32, row : Int32, px : Float64, py : Float64, dx : Float64, dy : Float64,
-               mods : Mods, precise : Bool = false, ended : Bool = false) : Nil
+               mods : Mods, precise : Bool = false, ended : Bool = false, detail : ScrollDetail = ScrollDetail.new) : Nil
       hover(col, row, px, py, mods)
       return unless target = @hovered
       c, r, x, y = local(target, col, row, px, py)
-      deliver(Event::Scroll.new(target, c, r, x, y, mods, tag(target, c, r, y), dx, dy, precise, ended))
+      deliver(Event::Scroll.new(target, c, r, x, y, mods, tag(target, c, r, y), dx, dy, precise, ended, detail))
     end
 
     # :nodoc:

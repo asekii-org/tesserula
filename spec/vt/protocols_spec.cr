@@ -79,7 +79,25 @@ describe VT::Emulator do
       t = term
       t.feed("\e]21;foreground=#abcdef\e\\")
       reply(t, "\e]21;foreground=?\e\\").should eq "\e]21;foreground=rgb:ab/cd/ef\e\\"
-      reply(t, "\e]21;nope=?\e\\").should eq "\e]21;nope=#{b64("nope")}\e\\".sub("nope=", "unknown=")
+      reply(t, "\e]21;nope=?;url_color=?\e\\").should eq "\e]21;unknown=bm9wZQ;unknown=dXJsX2NvbG9y\e\\"
+    end
+
+    it "makes colors dynamic with an empty value and resets them without one (OSC 21)" do
+      t = term
+      reply(t, "\e]21;selection_background=?;visual_bell=?\e\\").should eq "\e]21;selection_background=;visual_bell=\e\\"
+      t.feed("\e]21;cursor=red@0.5;visual_bell=#102030;selection_background=#010203\e\\")
+      reply(t, "\e]21;cursor=?;visual_bell=?\e\\").should eq "\e]21;cursor=rgb:ff/00/00;visual_bell=rgb:10/20/30\e\\"
+      t.feed("\e]21;cursor=;selection_background=;foreground=;1=\e\\")
+      reply(t, "\e]21;cursor=?;selection_background=?\e\\").should eq "\e]21;cursor=;selection_background=\e\\"
+      t.colors.dynamic?(Tesserula::Palette::CURSOR).should be_true
+      t.colors.dynamic?(Tesserula::Palette::FOREGROUND).should be_false
+      copy = term
+      copy.feed(t.capture(state: true))
+      copy.colors.dynamic?(Tesserula::Palette::CURSOR).should be_true
+      copy.colors.visual_bell.should eq({0x10_u8, 0x20_u8, 0x30_u8})
+      t.feed("\e]21;cursor;visual_bell\e\\")
+      t.colors.dynamic?(Tesserula::Palette::CURSOR).should be_false
+      t.colors.visual_bell.should be_nil
     end
   end
 
@@ -233,9 +251,58 @@ describe VT::Emulator do
       reply(t, "\e]5522;type=read:pw=#{b64(pw)};#{b64("text/plain")}\e\\").should contain b64("secret")
       reply(t, "\e]5522;type=read:pw=#{b64(pw)};#{b64("text/plain")}\e\\").should contain "EPERM"
     end
+
+    it "asks the host, which may allow a named password for good" do
+      t = term
+      t.terminal.on_event { |event| event.reply.call("hi".to_slice) if event.is_a?(E::ClipboardRead) }
+      asks = [] of VT::ClipboardAsk
+      t.emulator.on_clipboard_ask { |ask| asks << ask }
+      named = "\e]5522;type=read:name=#{b64("vim")}:pw=#{b64("p1")};#{b64("text/plain")}\e\\"
+      reply(t, named).should eq ""
+      asks.last.name.should eq "vim"
+      asks.last.mimes.should eq ["text/plain"]
+      asks.last.allow(always: true)
+      String.new(t.take_output).should contain b64("hi")
+      reply(t, named).should contain b64("hi")
+      asks.size.should eq 1
+      # Another password, or one without a name, asks again.
+      reply(t, "\e]5522;type=read:name=#{b64("vim")}:pw=#{b64("p2")};#{b64("text/plain")}\e\\")
+      reply(t, "\e]5522;type=read:pw=#{b64("p1")};#{b64("text/plain")}\e\\")
+      asks.size.should eq 3
+      asks[2].name.should be_nil
+      asks[2].allow(always: true)
+      asks[1].deny
+      asks[1].allow
+      String.new(t.take_output).should eq "\e]5522;type=read:status=OK\e\\" \
+                                          "\e]5522;type=read:status=DATA:mime=#{b64("text/plain")};#{b64("hi")}\e\\" \
+                                          "\e]5522;type=read:status=DONE\e\\" \
+                                          "\e]5522;type=read:status=EPERM\e\\"
+      reply(t, "\e]5522;type=read:pw=#{b64("p1")};#{b64("text/plain")}\e\\").should eq ""
+      t.feed("\ec")
+      reply(t, named).should eq ""
+    end
+
+    it "refuses reads nobody allows" do
+      reply(term, "\e]5522;type=read;#{b64("text/plain")}\e\\").should eq "\e]5522;type=read:status=EPERM\e\\"
+    end
   end
 
   describe "screen" do
+    it "turns the input method off and on (modes 737769 and 8441)" do
+      t = term
+      events = [] of Bool
+      t.terminal.on(Tesserula::Terminal::Event::InputMethod) { |ev| events << ev.on }
+      reply(t, "\e[?737769$p").should eq "\e[?737769;1$y"
+      t.feed("\e[?737769l")
+      t.terminal.input_method?.should be_false
+      reply(t, "\e[?8441$p").should eq "\e[?8441;2$y"
+      t.feed("\e[?8441h")
+      t.terminal.input_method?.should be_true
+      t.feed("\e[?737769l\ec")
+      t.terminal.input_method?.should be_true
+      events.should eq [false, true, false, true]
+    end
+
     it "scrolls history back onto the screen (CSI + T)" do
       t = term(5, 2, history: 10)
       t.feed("a\r\nb\r\nc")

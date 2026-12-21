@@ -102,11 +102,11 @@ describe VT::Emulator do
     t.last_command_output.should eq ""
   end
 
-  pending "keeps where the last command's output ended in a capture" do
+  it "keeps where the last command's output ended in a capture" do
     t = term(10, 6, history: 100)
     t.feed("\e]133;A\a$ ls\r\n\e]133;C\aa\r\nbc\e]133;D;0\ad\r\nlater\r\n")
     copy = term(10, 6, history: 100)
-    copy.feed(t.capture(:vt, true, true))
+    copy.feed(t.capture(state: true))
     copy.last_command_output.should eq "a\nbc"
   end
 
@@ -137,5 +137,24 @@ describe VT::Emulator do
     t.cell(1, 0).cluster.should eq "hi"
     t.cell(4, 1).multicell.not_nil!.dy.should eq 1
     t.row_text(0).should eq "ahi   b"
+  end
+
+  it "draws parts of scaled characters (OSC 66 x, y, c, r)" do
+    t = term(10, 4)
+    t.feed("\e]66;s=2:w=1:y=1:r=1;A\a")
+    t.cursor.should eq({2, 0})
+    m = t.cell(0, 0).multicell.not_nil!
+    {m.dx, m.dy, m.part}.should eq({0, 1, {0, 1, 2, 1}})
+    t.cell(1, 0).multicell.not_nil!.dx.should eq 1
+    t.cell(0, 1).multicell.should be_nil
+    t.row_text(0).should eq "A"
+    t.feed("\r\n\e]66;w=2:c=1;猫\a|")
+    t.cell(0, 1).multicell.not_nil!.part.should eq({0, 0, 1, 1})
+    t.row_text(1).should eq "猫|"
+    # Out of the block, or without a width: ignored.
+    {"s=2:w=1:x=2", "s=2:w=1:y=1:r=2", "s=2:x=1", "s=2:w=1:c=-1"}.each do |keys|
+      t.feed("\e[H\e[2J\e]66;#{keys};B\a")
+      t.row_text(0).should eq ""
+    end
   end
 end

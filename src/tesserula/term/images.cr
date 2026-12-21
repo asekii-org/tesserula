@@ -45,8 +45,9 @@ module Tesserula
       getter list : PageList
       # The cell of an image without a parent.
       @pin : Pin?
+      # :nodoc:
       # Columns and rows from the parent's cell.
-      @distance = {0, 0}
+      getter distance = {0, 0}
 
       # :nodoc:
       def initialize(@graphics : Graphics, @image : Image, @list : PageList, at : Pin | {Placement, Int32, Int32}, @cols : Int32, @rows : Int32,
@@ -194,7 +195,7 @@ module Tesserula
       getter generation = 0_u64
       @next_id = 0_u32
 
-      def initialize(&@on_change : ->)
+      def initialize(@colors : Colors, &@on_change : ->)
       end
 
       def changed : Nil
@@ -202,8 +203,15 @@ module Tesserula
         @on_change.call
       end
 
+      # Draws the indexed images in the terminal's colors again.
+      def recolor : Nil
+        seen = Set(UInt64).new
+        each_image { |image| image.recolor(@colors) if image.indexes && seen.add?(image.object_id) }
+      end
+
       def place(placement : Placement) : Nil
         @placements << placement
+        placement.image.recolor(@colors)
         placement.image.hold(self)
         changed
       end
@@ -215,6 +223,7 @@ module Tesserula
         end
         made = InlineImage.new(self, @next_id, image, cols, rows, source)
         @inline[made.id] = made
+        image.recolor(@colors)
         image.hold(self)
         changed
         made
@@ -287,7 +296,7 @@ module Tesserula
     end
 
     # :nodoc:
-    getter graphics : Graphics { Graphics.new { touch } }
+    getter graphics : Graphics { Graphics.new(colors) { touch } }
 
     # Returns the size of a cell in pixels, which images are measured in; a
     # `View` keeps it at its font's.

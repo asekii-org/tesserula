@@ -3,12 +3,15 @@ module Tesserula::VT
   # :nodoc:
   # The numeric parameters of a control sequence. A parameter may carry
   # sub-parameters separated by `:`, which `#each_group` keeps together.
-  # Values saturate at 65535; an omitted parameter reads as 0. Parameters
+  # Values read saturated at 65535 (`#wide` up to 2147483647, for mode
+  # numbers such as 737769); an omitted parameter reads as 0. Parameters
   # past `MAX` are dropped.
   struct Params
     MAX = 32
+    # The most a value reads as, but through `#wide`.
+    NARROW = 0xffff
 
-    @values = StaticArray(UInt16, MAX).new(0_u16)
+    @values = StaticArray(UInt32, MAX).new(0_u32)
     # Bit *i*: parameter *i* is a sub-parameter of the one before.
     @subs = 0_u32
     # Bit *i*: parameter *i* has digits.
@@ -28,8 +31,8 @@ module Tesserula::VT
       open
       return if @full
       i = @size - 1
-      v = @values[i].to_u32 &* 10 &+ d
-      @values[i] = v > 0xffff ? 0xffff_u16 : v.to_u16
+      v = @values[i].to_u64 &* 10 &+ d
+      @values[i] = v > Int32::MAX ? Int32::MAX.to_u32 : v.to_u32
       @given |= 1_u32 << i
     end
 
@@ -41,14 +44,14 @@ module Tesserula::VT
         @full = true
         return
       end
-      @values[@size] = 0_u16
+      @values[@size] = 0_u32
       @subs |= 1_u32 << @size if sub
       @size += 1
     end
 
     private def open : Nil
       return unless @size == 0
-      @values[0] = 0_u16
+      @values[0] = 0_u32
       @size = 1
     end
 
@@ -59,13 +62,25 @@ module Tesserula::VT
     # Returns parameter *i*, *default* when missing or 0.
     def [](i : Int32, default : Int32 = 0) : Int32
       return default if i >= @size
+      v = narrow(i)
+      v == 0 ? default : v
+    end
+
+    # Returns parameter *i* up to 2147483647, *default* when missing or 0.
+    def wide(i : Int32, default : Int32 = 0) : Int32
+      return default if i >= @size
       v = @values[i].to_i32
       v == 0 ? default : v
     end
 
+    @[AlwaysInline]
+    private def narrow(i : Int32) : Int32
+      Math.min(@values[i], NARROW).to_i32
+    end
+
     # Returns parameter *i* as written (0 when omitted), nil past the end.
     def raw(i : Int32) : Int32?
-      @values[i].to_i32 if i < @size
+      narrow(i) if i < @size
     end
 
     # Returns whether parameter *i* has digits.
@@ -80,6 +95,11 @@ module Tesserula::VT
 
     # Yields each parameter, an omitted one as 0.
     def each(& : Int32 ->) : Nil
+      @size.times { |i| yield narrow(i) }
+    end
+
+    # Yields each parameter up to 2147483647.
+    def each_wide(& : Int32 ->) : Nil
       @size.times { |i| yield @values[i].to_i32 }
     end
 
