@@ -176,6 +176,26 @@ describe Terminal::View do
     view.terminal.view_offset.should eq 3
   end
 
+  it "opens plain URLs clicked with Ctrl" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    opened = [] of String
+    view.on_link { |link| opened << link.uri }
+    view.terminal.write("see https://example.org/a_(b).\ngo www.ex.com/x")
+    frame(surface)
+    click = ->(x : Int32, y : Int32, mods : Tesserula::Mods) do
+      surface.deliver(Grid::Event::Click.new(surface.root, x, y, 0.5, 0.5, mods, 0_u32, 1, 1))
+    end
+    click.call(10, 0, Tesserula::Mods::None)
+    opened.should be_empty
+    view.url_at(8, 1).should eq "https://example.org/a_(b)"
+    view.url_at(9, 1).should be_nil
+    click.call(10, 0, Tesserula::Mods::Control)
+    click.call(3, 1, Tesserula::Mods::Control)
+    click.call(5, 2, Tesserula::Mods::Control)
+    opened.should eq ["https://example.org/a_(b)", "https://example.org/a_(b)", "https://www.ex.com/x"]
+  end
+
   it "draws the badge over the top right, its variables filled in" do
     surface = Grid::Surface.new(20, 10)
     view = Terminal::View.new(surface.root)
@@ -216,26 +236,26 @@ describe Terminal::View do
     opened = [] of String
     hand.view.on_link { |link| opened << link.uri }
     hand.term.link("https://ex.org/d", &.write("docs"))
-    hand.term.write(" see /etc/hosts\nurl https://example.org/a.\ncommit 1a2b3c4d")
+    hand.term.write(" see /etc/hosts\nurl https://example.org/a.\ncommit 1a2b3c4d src/a.cr:12 10.0.0.1:80")
     hand.draw
     hand.surface.key(Tesserula::KeyEvent.new(code: 'e'.ord.to_u32, mods: Tesserula::Mods::Control | Tesserula::Mods::Shift))
     hand.view.hinting?.should be_true
     hand.view.hints.map { |h| {h.label, h.text, h.x, h.y} }.should eq [
-      {"a", "1a2b3c4d", 7, 2}, {"s", "https://example.org/a", 4, 1}, {"d", "https://ex.org/d", 0, 0},
-      {"f", "/etc/hosts", 9, 0},
+      {"a", "1a2b3c4d", 7, 2}, {"s", "src/a.cr:12", 16, 2}, {"d", "10.0.0.1:80", 28, 2},
+      {"f", "https://example.org/a", 4, 1}, {"g", "https://ex.org/d", 0, 0}, {"h", "/etc/hosts", 9, 0},
     ]
     hand.draw
     canvas = hand.surface.root.canvas
     canvas.cells[2 * 40 + 7].rune.should eq 'a'.ord
-    hand.type("s")
+    hand.type("f")
     hand.view.hinting?.should be_false
     opened.should eq ["https://example.org/a"]
     hand.draw
     canvas.cells[2 * 40 + 7].rune.should eq '1'.ord
     hand.view.start_hints
-    hand.type("D")
+    hand.type("G")
     hand.view.start_hints
-    hand.type("xf")
+    hand.type("xh")
     hand.copied.should eq ["https://ex.org/d", "/etc/hosts"]
     hand.view.start_hints
     hand.key(:escape)
@@ -621,6 +641,42 @@ describe Terminal::View do
     shown.color(2, 0).should eq GREEN
   end
 
+  it "blinks text unless told not to, and flashes when asked" do
+    shown = Shown.new(4, 1)
+    term = shown.term
+    term.cursor_visible = false
+    term.write("█", Terminal::Pen.new(blink: true))
+    shown.show
+    shown.color(0, 0).should eq WHITE
+    shown.surface.run_timers(Tesserula.now_ms + 1000)
+    shown.show
+    shown.color(0, 0).should eq BLACK
+    shown.view.blink = false
+    shown.view.blink?.should be_false
+    shown.show
+    shown.color(0, 0).should eq WHITE
+    shown.surface.run_timers(Tesserula.now_ms + 2000)
+    shown.show
+    shown.color(0, 0).should eq WHITE
+    shown.view.flash
+    shown.show
+    shown.color(2, 0).should eq WHITE
+  end
+
+  it "fades text while the region has no focus" do
+    shown = Shown.new(4, 1)
+    shown.term.cursor_visible = false
+    shown.term.write("█")
+    shown.view.dim_inactive = 2.0
+    shown.view.dim_inactive.should eq 1.0
+    shown.view.dim_inactive = 0.5
+    shown.show
+    shown.color(0, 0).should eq({128_u8, 128_u8, 128_u8})
+    shown.surface.focus(shown.surface.root)
+    shown.show
+    shown.color(0, 0).should eq WHITE
+  end
+
   it "gives a dynamic cursor the colors of the text under it" do
     shown = Shown.new(6, 2)
     term = shown.term
@@ -634,6 +690,43 @@ describe Terminal::View do
     term.colors.dynamic(Tesserula::Palette::CURSOR)
     shown.show
     shown.color(0, 0).should eq RED
+  end
+
+  it "scrolls, jumps to prompts and marks, and copies the last output by action" do
+    hand = Hand.new(10, 3)
+    t = hand.term
+    t.write((1..10).join('\n') { |i| "l#{i}" })
+    t.mark_prompt
+    t.write("\n$ ls\n")
+    t.mark_output
+    t.write("out\n")
+    t.mark_command_finished(0)
+    hand.view.run("scroll_line_up", 2).should be_true
+    t.view_offset.should eq 2
+    hand.view.run("scroll_line_down", 0).should be_false
+    hand.surface.perform("terminal.scroll_page_up", count: 2_i64)
+    t.view_offset.should eq 6
+    hand.view.run("scroll_top").should be_true
+    t.view_offset.should eq t.history_size
+    hand.view.run("scroll_bottom")
+    t.view_offset.should eq 0
+    hand.view.run("previous_prompt").should be_true
+    t.view_ref(0).flags.prompt?.should be_true
+    offset = t.view_offset
+    hand.view.run("previous_mark").should be_true # no mark: nothing moves
+    t.view_offset.should eq offset
+    hand.view.run("copy_last_output").should be_true
+    hand.copied.should eq ["out"]
+    hand.view.run("nothing").should be_false
+  end
+
+  it "keeps the keys of jumps with nowhere to go from the program" do
+    hand = Hand.new(10, 3)
+    "jzg".each_char do |c|
+      hand.surface.key(Tesserula::KeyEvent.new(code: c.ord.to_u32, mods: Tesserula::Mods::Control | Tesserula::Mods::Shift))
+    end
+    hand.keys.should be_empty
+    hand.typed.should be_empty
   end
 
   describe "selecting" do

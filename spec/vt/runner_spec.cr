@@ -111,6 +111,142 @@ describe Tesserula::VT::Runner do
     records.to_a.should be_empty
   end
 
+  it "names the terminal to its program and hands it to another image" do
+    surface = Tesserula::Grid::Surface.new(20, 5)
+    view = Tesserula::Terminal::View.new(surface.root)
+    options = Tesserula::VT::Emulator::Options.new(name: "asekii", version: "9.9")
+    runner = Tesserula::VT::Runner.new(view, options)
+    runner.resume = Tesserula::Resume::Records.new
+    runner.start(["sh", "-c", "echo $TERM_PROGRAM $TERM_PROGRAM_VERSION ${OSC7577_TOKEN:+token} ${TERM_FEATURES:+features}; read a; echo $a"], env: {"TERM_PROGRAM_VERSION" => "given"})
+    pty = runner.program.pty
+    read = ->(want : String) do
+      got = IO::Memory.new
+      buf = Bytes.new(256)
+      deadline = Tesserula.now_ms + 5000
+      until got.to_s.includes?(want)
+        fail "still waiting for #{want.inspect}: #{got}" if Tesserula.now_ms > deadline
+        pty.readable? ? got.write(buf[0, pty.read(buf)]) : sleep(2.milliseconds)
+      end
+      got.to_s
+    end
+    read.call("features").should contain "asekii given token features"
+    token = runner.emulator.resume_token
+    fd, pid = runner.hand_off.not_nil!
+
+    view2 = Tesserula::Terminal::View.new(Tesserula::Grid::Surface.new(20, 5).root)
+    runner2 = Tesserula::VT::Runner.new(view2)
+    records = runner2.resume = Tesserula::Resume::Records.new
+    runner2.adopt(fd, pid, token: token)
+    runner2.emulator.resume_token.should eq token
+    records.leader.should eq pid
+    runner2.program.write("over\r")
+    pty = runner2.program.pty
+    read.call("over\r\n").should contain "over"
+    runner2.close
+  end
+
+  it "mirrors a program that runs elsewhere" do
+    surface, runner = rig
+    input = [] of String
+    sizes = [] of {Int32, Int32}
+    runner.connect(->(bytes : Bytes) { input << String.new(bytes); nil }, ->(c : Int32, r : Int32) { sizes << {c, r}; nil })
+    runner.connected?.should be_true
+    sizes.should eq [{20, 5}]
+    expect_raises(IO::Error) { runner.start }
+    runner.receive("hi\e[c\e[?2004h")
+    runner.view.terminal.row_text(0).should eq "hi"
+    input.should be_empty
+    surface.pasted("p")
+    input.should eq ["\e[200~p\e[201~"]
+    surface.resize(30, 6)
+    sizes.last.should eq({30, 6})
+    runner.view.terminal.size.should eq({20, 5})
+    runner.mirror_size(25, 4)
+    runner.view.terminal.size.should eq({25, 4})
+    runner.close
+    surface.pasted("q")
+    input.size.should eq 1
+  end
+
+  it "reports the focus of the region while the window has it, and the window's" do
+    surface, runner = rig
+    other = surface.root.add("other", 0, 0, 1, 1, focusable: true)
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e[?1004h")
+    other.focus
+    surface.root.focus
+    sent.should eq ["\e[O", "\e[I"]
+    surface.active = false
+    surface.active = true
+    sent.should eq ["\e[O", "\e[I", "\e[O", "\e[I"]
+    runner.connect(->(bytes : Bytes) { sent << String.new(bytes); nil }, ->(c : Int32, r : Int32) { })
+    sent.clear
+    other.focus
+    surface.root.focus
+    sent.should be_empty
+    surface.active = false
+    sent.should eq ["\e[O"]
+  end
+
+  it "brings the window's state up to date before what it is fed" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    surface.suspended = true
+    runner.feed("\e[11t")
+    sent.should eq ["\e[2t"]
+  end
+
+  it "reports whether the window is iconified and the screen's size" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
+    runner.connect(->(bytes : Bytes) { }, ->(cols : Int32, rows : Int32) { })
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    surface.suspended = true
+    surface.screen_pixels = {1920, 1080}
+    runner.receive("\e[11t\e[15t")
+    runner.emulator.iconified?.should be_true
+    runner.emulator.screen_pixels.should eq({1920, 1080})
+  end
+
+  it "asks the user before a program sends files" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    options = Tesserula::VT::Emulator::Options.new(file_transfer: true)
+    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root), options)
+    asked = [] of String
+    surface.confirmer = ->(question : String, answer : Proc(Bool, Nil)) { asked << question; answer.call(true); true }
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e]5113;ac=send;id=t1\e\\")
+    asked.should eq ["A program wants to write files to this computer. Allow it?"]
+    sent.join.should contain "id=t1;st=T0s"
+  end
+
+  it "follows its view to another region" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    a = surface.root.add("a") { |w, h| {0, 0, w, h // 2} }
+    b = surface.root.add("b") { |w, h| {0, h // 2, w, h - h // 2} }
+    view = Tesserula::Terminal::View.new(a)
+    runner = Tesserula::VT::Runner.new(view)
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    expect_raises(ArgumentError) { view.region = Tesserula::Grid::Surface.new(5, 5).root }
+    moves = [] of String
+    view.on_region { |region| moves << region.name }
+    view.region = b
+    moves.should eq ["b"]
+    a.own_action?("terminal.copy").should be_nil
+    b.own_action?("terminal.copy").should_not be_nil
+    surface.focus(a)
+    surface.pasted("old")
+    surface.focus(b)
+    surface.pasted("new")
+    sent.should eq ["new"]
+    view.terminal.size.should eq({20, 3})
+  end
+
   it "lets go of its view on close" do
     surface, runner = rig
     sent = [] of String

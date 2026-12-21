@@ -28,6 +28,8 @@ module Tesserula::VT
     # How often and how much file data goes to programs reading files.
     private PUMP_MS    = 10
     private PUMP_BYTES = 256 * 1024
+    # Milliseconds after mirrored output until the history is compressed.
+    private COMPACT_MS = 1000
 
     getter view : Terminal::View
     getter emulator : Emulator
@@ -52,26 +54,31 @@ module Tesserula::VT
     @drag_chosen = DragAction::None
     @on_theme : Proc(Grid::Theme, Nil)?
     @closed = false
+    @remote_input : Proc(Bytes, Nil)?
+    @receiving = false
+    @compact_timer : Grid::Timer?
 
     # Connects *view* to a new `Emulator` with *options* and a `Program`;
     # `#start` starts it.
     def initialize(@view : Terminal::View, options : Emulator::Options = Emulator::Options.new)
       @emulator = Emulator.new(@view.terminal, options)
       @program = Program.new(@view)
-      @emulator.on_output { |bytes| @program.write(bytes) }
+      @emulator.on_output { |bytes| answer(bytes) }
+      @view.on_region { follow_view }
       @emulator.on_signal_key { |byte| @program.pty.signal_for_key(byte) }
       @emulator.on_drag { |ev| dragged(ev) }
       @emulator.on_activation { |id| activate(id) }
       @emulator.on_tmux { |ev| tmux_changed(ev) }
       # A file of another machine cannot be fetched here.
       @emulator.on_open_url { |request| !request.remote && @view.open_link(request.url) }
+      @emulator.file_transfer.try { |transfer| transfer.on_request { |request| ask_transfer(transfer, request) } }
       @emulator.on_resume do |pid, argv, cwd|
         if records = @resume
           argv ? records.report(pid, argv, cwd) : records.clear(pid)
         end
       end
       @program.on_output do |bytes|
-        @emulator.feed(bytes)
+        feed(bytes)
         watch_hold
         watch_transfer
       end
@@ -83,21 +90,52 @@ module Tesserula::VT
         @emulator.file_transfer.try(&.close)
         end_tmux
       end
+      @emulator.focused = @view.region.focused? && surface.active?
       listen
+      @on_theme = surface.on_theme { surface.after_frame { @emulator.color_scheme_changed unless @closed } }
     end
 
     # Starts *argv*, nil the user's shell, in *dir* with *env* added to the
     # environment, as `Program#start` does with `TERM` set to `TERM`.
     #
-    # Raises `IO::Error` when a program runs already or it cannot be started.
+    # Raises `IO::Error` when a program runs already, the runner is connected
+    # (`#connect`) or the program cannot be started.
+    #
+    # The program also gets `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the
+    # emulator's `Emulator::Options#name` and `#version`, and `TERM_FEATURES`.
     def start(argv : Array(String)? = nil, *, dir : String? = nil, env : Hash(String, String)? = nil) : self
+      raise IO::Error.new("the runner mirrors a program") if connected?
+      vars = {"TERM_PROGRAM"         => @emulator.options.name,
+              "TERM_PROGRAM_VERSION" => @emulator.options.version,
+              "TERM_FEATURES"        => @emulator.features}
       if records = @resume
         token = Random::Secure.hex(16)
-        env = (env || {} of String => String).merge({"OSC7577_TOKEN" => token})
+        vars["OSC7577_TOKEN"] = token
         @emulator.resume_token = token
       end
-      @program.start(argv, dir: dir, env: env, term: TERM)
+      env.try { |given| vars.merge!(given) }
+      @program.start(argv, dir: dir, env: vars, term: TERM)
       @resume.try { |records| records.leader = @program.pty.pid }
+      self
+    end
+
+    # Lets the program's line survive `exec`, or no longer without *keep*;
+    # returns its descriptor and pid for `#adopt` in the next image of this
+    # process, nil when no program runs. Hand `Emulator#resume_token` and
+    # `#resume` records on too.
+    def hand_off(keep : Bool = true) : {Int32, Int32?}?
+      @program.hand_off(keep)
+    end
+
+    # Takes over a program an earlier image of this process handed off: its
+    # line's descriptor *fd*, its *pid* and the *token* it signs resume
+    # reports with.
+    #
+    # Raises `IO::Error` when a program runs already.
+    def adopt(fd : Int32, pid : Int32?, *, token : String? = nil) : self
+      @program.adopt(fd, pid)
+      @emulator.resume_token = token if token
+      @resume.try { |records| records.leader = pid }
       self
     end
 
@@ -109,14 +147,78 @@ module Tesserula::VT
       @program.stop(grace)
       @closed = true
       end_hold
-      {@hold_timer, @pump_timer}.each &.try(&.cancel)
-      @hold_timer = @pump_timer = nil
+      {@hold_timer, @pump_timer, @compact_timer}.each &.try(&.cancel)
+      @hold_timer = @pump_timer = @compact_timer = nil
+      @remote_input = nil
       @emulator.file_transfer.try(&.close)
       @drop = nil
       @drag_from = nil
       end_tmux
       @on_theme.try { |block| surface.off_theme(block) }
       @on_theme = nil
+    end
+
+    # Makes the runner mirror a program that runs elsewhere instead of starting
+    # its own: what the program writes comes in through `#receive`, and what
+    # keys, text, pastes, the mouse and focus send goes to *input*. The
+    # region's size in cells goes to *resize* instead of to the terminal,
+    # whose size `#mirror_size` sets. Replies to queries in what comes in are
+    # dropped, as the terminal of the program answers them.
+    #
+    # ```
+    # runner.connect(->(bytes : Bytes) { socket.write(bytes) }, ->(cols : Int32, rows : Int32) { send_size(cols, rows) })
+    # ```
+    #
+    # Raises `IO::Error` when a program runs here.
+    def connect(input : Bytes ->, resize : Int32, Int32 ->) : self
+      raise IO::Error.new("a program runs here") if @program.running?
+      @remote_input = input
+      @view.on_resize { |cols, rows| resize.call(cols, rows) }
+      self
+    end
+
+    # Returns whether the runner mirrors a program that runs elsewhere.
+    def connected? : Bool
+      !@remote_input.nil?
+    end
+
+    # Feeds *data* to the emulator as the program's output, with what it
+    # reports of the window brought up to date first.
+    def feed(data : Bytes | String) : Nil
+      sync_window
+      @emulator.feed(data)
+    end
+
+    # Feeds *data*, which the mirrored program wrote, to the emulator.
+    def receive(data : Bytes | String) : Nil
+      @receiving = true
+      feed(data)
+    ensure
+      @receiving = false
+      @compact_timer ||= surface.after(COMPACT_MS) do
+        @compact_timer = nil
+        @view.terminal.compact
+      end
+    end
+
+    # Gives the terminal of a connected runner the size of the mirrored one,
+    # *cols* by *rows*.
+    def mirror_size(cols : Int32, rows : Int32) : Nil
+      return if cols <= 0 || rows <= 0 || {cols, rows} == @view.terminal.size
+      @view.terminal.resize(cols, rows)
+    end
+
+    # Sends what the emulator says to the program.
+    private def focus(focused : Bool) : Nil
+      @emulator.focused = focused unless @tmux_panes
+    end
+
+    private def answer(bytes : Bytes) : Nil
+      if input = @remote_input
+        input.call(bytes) unless @receiving
+      else
+        @program.write(bytes)
+      end
     end
 
     def closed? : Bool
@@ -139,8 +241,12 @@ module Tesserula::VT
         @emulator.paste(ev.text)
         ev.stop
       end
-      hear(Grid::Event::Focus) { @emulator.focused = true unless @tmux_panes }
-      hear(Grid::Event::Blur) { @emulator.focused = false unless @tmux_panes }
+      # A mirror's server reports the region's focus itself; the window's
+      # only this side knows.
+      hear(Grid::Event::Focus) { focus(true) if @view.region.surface.active? && !connected? }
+      hear(Grid::Event::Blur) { focus(false) if @view.region.surface.active? && !connected? }
+      hear(Grid::Event::Activate) { focus(true) }
+      hear(Grid::Event::Deactivate) { focus(false) }
       hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
       hear(Grid::Event::Release, first: true) { |ev| released(ev) }
       hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
@@ -148,13 +254,30 @@ module Tesserula::VT
       hear(Grid::Event::Scroll, first: true) { |ev| scrolled(ev) }
       hear(Grid::Event::DragOver, first: true) { |ev| drag_over(ev) }
       hear(Grid::Event::DropOffered, first: true) { |ev| drop_offered(ev) }
-      @on_theme = surface.on_theme { surface.after_frame { @emulator.color_scheme_changed unless @closed } }
     end
 
     # Handles events of type *type* while the runner is open; a region keeps
     # its handlers, so a closed runner passes them on.
     private def hear(type : T.class, *, first : Bool = false, &block : T ->) : Nil forall T
-      @view.region.on(T, first: first) { |ev| block.call(ev) unless @closed }
+      region = @view.region
+      region.on(T, first: first) { |ev| block.call(ev) unless @closed || !region.same?(@view.region) }
+    end
+
+    # Tells the emulator what XTWINOPS reports of the window.
+    private def sync_window : Nil
+      surface = self.surface
+      @emulator.iconified = surface.suspended?
+      @emulator.screen_pixels = surface.screen_pixels
+    end
+
+    # Follows the view to its new region.
+    private def follow_view : Nil
+      return if @closed
+      @emulator.focused = @view.region.focused? && surface.active?
+      listen
+      return unless (panes = @tmux_panes) && (session = @emulator.tmux)
+      panes.close
+      @tmux_panes = TmuxPanes.new(@view, session)
     end
 
     # While tmux shows panes, what the program reads is tmux's control
@@ -331,6 +454,18 @@ module Tesserula::VT
     end
 
     # Sends file data to a program reading files while its input has room.
+    # Asks the user, through `Grid::Surface#confirm`, whether the program may
+    # send or fetch files; denied when no one can be asked.
+    private def ask_transfer(transfer : FileTransfer, request : FileTransfer::Request) : Nil
+      name = @program.pty.foreground_argv.try(&.first?).try { |arg| File.basename(arg) } || "A program"
+      what = request.access.write? ? "write files to" : "read files from"
+      asked = surface.confirm("#{name} wants to #{what} this computer. Allow it?") do |allowed|
+        transfer.answer(request.id, allowed)
+        watch_transfer
+      end
+      transfer.answer(request.id, false) unless asked
+    end
+
     private def watch_transfer : Nil
       return if @pump_timer
       return unless (transfer = @emulator.file_transfer) && transfer.pending?

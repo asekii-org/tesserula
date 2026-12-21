@@ -39,6 +39,9 @@ describe VT::Emulator do
     t.feed("\e]52;c;?\a")
     events(t).should be_empty
     t.output?.should be_false
+    t.options = t.options.copy_with(read_clipboard: true)
+    t.feed("\e]52;c;?\a")
+    events(t).size.should eq 1
   end
 
   it "sets, reports and resets colors (OSC 4, 10, 11, 104, 110)" do

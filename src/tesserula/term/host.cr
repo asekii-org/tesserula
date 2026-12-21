@@ -124,8 +124,10 @@ module Tesserula
     end
 
     # Reads what the clipboard *target* holds as *mime* and calls *block* with
-    # it, nil when it has nothing of that type (OSC 52, OSC 5522). A `View`
-    # answers; nothing does without one or a handler of `Event::ClipboardRead`.
+    # it, nil when it has nothing of that type (OSC 52, OSC 5522). Where the
+    # host cannot read *target* at all, *unavailable* is called instead when
+    # given. A `View` answers; nothing does without one or a handler of
+    # `Event::ClipboardRead`.
     #
     # ```
     # term.read_clipboard("image/png") do |png|
@@ -133,8 +135,8 @@ module Tesserula
     # end
     # ```
     def read_clipboard(mime : String = "text/plain;charset=utf-8", target : ClipboardTarget = ClipboardTarget::Clipboard,
-                       &block : Bytes? ->) : Nil
-      emit Event::ClipboardRead.new(target, mime, block)
+                       *, unavailable : Proc(Nil)? = nil, &block : Bytes? ->) : Nil
+      emit Event::ClipboardRead.new(target, mime, block, unavailable)
     end
 
     # Calls *block* with the MIME types the clipboard *target* holds (see

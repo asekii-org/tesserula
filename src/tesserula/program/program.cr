@@ -86,6 +86,27 @@ module Tesserula
       self
     end
 
+    # Lets the program's line survive `exec`, or no longer without *keep*;
+    # returns its descriptor and the program's pid for `#adopt` in the next
+    # image of this process, nil when no program runs.
+    def hand_off(keep : Bool = true) : {Int32, Int32?}?
+      return unless running?
+      {@pty.keep_across_exec(keep), @pty.pid}
+    end
+
+    # Takes over a program an earlier image of this process handed off with
+    # `#hand_off`: its line's descriptor *fd* and its *pid*.
+    #
+    # Raises `IO::Error` when a program runs already.
+    def adopt(fd : Int32, pid : Int32?) : self
+      raise IO::Error.new("a program runs already") if running?
+      @pty = PTY.adopt(fd, pid)
+      resize
+      @status = nil
+      watch
+      self
+    end
+
     # Writes *data* to the program, as typed; what it does not read now waits.
     def write(data : Bytes | String) : Nil
       return unless running?

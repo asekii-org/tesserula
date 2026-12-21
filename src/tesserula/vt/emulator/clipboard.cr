@@ -51,7 +51,18 @@ class Tesserula::VT::Emulator
   private CLIPBOARD_GRANTS = 16
 
   # A read request: what it wants, from where, and how it names itself.
-  private record ClipboardRead, mimes : Array(String), target : Terminal::ClipboardTarget, id : String, password : String
+  private class ClipboardRead
+    getter mimes : Array(String)
+    getter target : Terminal::ClipboardTarget
+    getter id : String
+    getter password : String
+    # Whether `status=OK` went out: it waits for the first answer, so that a
+    # clipboard the host cannot read gets `ENOSYS` instead.
+    property? started = false
+
+    def initialize(@mimes, @target, @id, @password)
+    end
+  end
 
   # A write request in flight: its location, id and the data per MIME type.
   private class ClipboardWrite
@@ -123,7 +134,6 @@ class Tesserula::VT::Emulator
     if text = @paste_grants.delete(read.password)
       granted_read(read, text)
     elsif @options.read_clipboard || (name && @clipboard_grants.includes?({name, read.password}))
-      read_response(read, "OK")
       read_next(read, 0)
     elsif handler = @clipboard_ask
       handler.call(ClipboardAsk.new(name, read.mimes, read.target) do |allowed, always|
@@ -131,7 +141,6 @@ class Tesserula::VT::Emulator
           @clipboard_grants << {name, read.password}
         end
         if allowed
-          read_response(read, "OK")
           read_next(read, 0)
         else
           read_response(read, "EPERM")
@@ -161,20 +170,38 @@ class Tesserula::VT::Emulator
   # on with the next; the host may answer later than asked.
   private def read_next(read : ClipboardRead, index : Int32) : Nil
     unless mime = read.mimes[index]?
+      start_read(read)
       read_response(read, "DONE")
       return flush
     end
     if mime == TARGETS_MIME
       @terminal.clipboard_types(read.target) do |types|
+        start_read(read)
         read_response(read, "DATA", mime, types.join { |t| "#{t}\n" }.to_slice) unless types.empty?
         read_next(read, index + 1)
       end
     else
-      @terminal.read_clipboard(mime, read.target) do |bytes|
+      unavailable = -> do
+        if read.started?
+          read_next(read, index + 1)
+        else
+          read_response(read, "ENOSYS")
+          flush
+        end
+      end
+      @terminal.read_clipboard(mime, read.target, unavailable: unavailable) do |bytes|
+        start_read(read)
         read_chunks(read, mime, bytes) if bytes && !bytes.empty?
         read_next(read, index + 1)
       end
     end
+  end
+
+  # Sends `status=OK` for *read* unless it went out already.
+  private def start_read(read : ClipboardRead) : Nil
+    return if read.started?
+    read.started = true
+    read_response(read, "OK")
   end
 
   private def read_chunks(read : ClipboardRead, mime : String, bytes : Bytes) : Nil

@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.9.0] - 2026-12-21
+
+### Added
+
+- capture screens, draw tmux panes and read the rest of kitty's protocols
+- hand programs across exec, mirror remote programs and add view actions
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

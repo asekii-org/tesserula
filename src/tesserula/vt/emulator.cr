@@ -50,6 +50,11 @@ module Tesserula::VT
     getter terminal : Terminal
     getter options : Options
 
+    # Replaces the options, such as to let programs read the clipboard from
+    # now on. *level* takes effect at the next reset, *file_transfer* only
+    # when the emulator is made; the others at once.
+    setter options : Options
+
     @parser = Parser.new
     @output = IO::Memory.new
     @output_handler : Proc(Bytes, Nil)? = nil

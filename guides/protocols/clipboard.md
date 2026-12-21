@@ -27,7 +27,9 @@ end
 
 - Each call emits an event: `Event::Clipboard`, `Event::ClipboardRead` and
   `Event::ClipboardTypes`, the last two with a `reply` proc. A `View` acts on
-  them with the surface's clipboard; see [The host](../host.md).
+  them with the surface's clipboard; see [The host](../host.md). A host that
+  cannot read the clipboard at all calls `ClipboardRead#unavailable`, which
+  `tesserula/vt` answers with `ENOSYS`.
 - `copy(image)` puts an `Image`'s frame on the clipboard as PNG.
 - `tesserula/vt` answers reads with its `Options#read_clipboard`, or, for OSC
   5522, the password of a paste event (mode 5522). Other reads go to

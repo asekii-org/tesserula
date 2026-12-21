@@ -67,6 +67,11 @@ module Tesserula
       # Returns whether the bell flashes the view for a moment: in
       # `Colors#visual_bell` when the terminal has one, else in reverse video.
       property? visual_bell = false
+      # Returns whether text with SGR 5 blinks, as by default.
+      getter? blink = true
+      # Returns how far text fades toward its background while the region has
+      # no focus, from 0.0, not at all as by default, to 1.0.
+      getter dim_inactive = 0.0
 
       # Style ids by the terminal's styles, for the surface's `@styles`
       # generation.
@@ -110,25 +115,69 @@ module Tesserula
       @before_frame : Proc(Float64, Nil)?
       @on_theme : Proc(Grid::Theme, Nil)?
       @on_event : Proc(AnyEvent, Nil)?
+      @resize_handler : Proc(Int32, Int32, Nil)?
+      @region_handlers = [] of Proc(Grid::Region, Nil)
 
       # Shows *terminal* in *region* and gives it the region's size.
       def initialize(@region : Grid::Region, @terminal : Terminal = Terminal.new)
         raise ArgumentError.new("the region already shows a terminal") if @region.own_action?("terminal.copy")
+        surface = @region.surface
+        @terminal.notify = -> { surface.invalidate }
+        @before_frame = surface.before_frame { draw }
+        @on_theme = surface.on_theme { redraw }
+        @on_event = @terminal.on_event { |event| heard(event) }
+        hook
+        sync_theme(surface.theme)
+        fit
+      end
+
+      # Moves the view to *region*, of the same surface; the old region keeps
+      # what it shows. Search, copy mode and hints end.
+      #
+      # Raises `ArgumentError` when *region* belongs to another surface or
+      # shows a terminal already.
+      def region=(region : Grid::Region) : Grid::Region
+        return region if region.same?(@region)
+        raise ArgumentError.new("the region belongs to another surface") unless region.surface.same?(@region.surface)
+        raise ArgumentError.new("the region already shows a terminal") if region.own_action?("terminal.copy")
+        unhook
+        @region = region
+        hook
+        @region_handlers.each &.call(region)
+        fit
+        redraw
+        region
+      end
+
+      # Calls *block* with the region the view moved to (`#region=`).
+      def on_region(&block : Grid::Region ->) : Nil
+        @region_handlers << ->(region : Grid::Region) { block.call(region); nil }
+      end
+
+      # Readies the region to show the terminal.
+      private def hook : Nil
         @region.focusable = true
         @region.idle_cursor = true
         @region.glyphs = @terminal.glyphs
         @region.pointer = @terminal.pointer_shape || PointerShape::Text
         @region.input_method = @terminal.input_method?
         show_pointer_colors
-        surface = @region.surface
-        @terminal.notify = -> { surface.invalidate }
-        @before_frame = surface.before_frame { draw }
-        @on_theme = surface.on_theme { redraw }
-        @on_event = @terminal.on_event { |event| heard(event) }
         add_actions
         listen
-        sync_theme(surface.theme)
-        fit
+      end
+
+      # Takes what the view added off the region.
+      private def unhook : Nil
+        stop_copy_mode if copying?
+        stop_hints if hinting?
+        close_search if searching?
+        @prompt.try(&.remove)
+        @prompt = nil
+        ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
+        @region.cursor = nil
+        @region.glyphs = nil
+        @region.pointer_colors = nil
+        @region.idle_cursor = false
       end
 
       # Calls *block* with the hyperlink the user clicks with the left button.
@@ -139,6 +188,34 @@ module Tesserula
       # ```
       def on_link(&block : Link ->) : Nil
         @link_handlers << ->(link : Link) { block.call(link); nil }
+      end
+
+      # Sets `#dim_inactive`, clamped to 0.0..1.0.
+      def dim_inactive=(amount : Float64) : Float64
+        @dim_inactive = amount.clamp(0.0, 1.0)
+        redraw
+        @dim_inactive
+      end
+
+      # Sets whether text with SGR 5 blinks; off, it shows steadily.
+      def blink=(blink : Bool) : Bool
+        @blink = blink
+        unless blink
+          @blink_timer.try &.cancel
+          @blink_timer = nil
+          @blink_off = false
+        end
+        redraw
+        blink
+      end
+
+      # Calls *block* with the region's size in cells whenever it changes,
+      # instead of giving it to the terminal: for a terminal that mirrors one of
+      # another size, whose size the mirrored one sets. The region shows as much
+      # as fits.
+      def on_resize(&block : Int32, Int32 ->) : Nil
+        @resize_handler = ->(cols : Int32, rows : Int32) { block.call(cols, rows); nil }
+        fit
       end
 
       # Handles *uri* as a click on a hyperlink to it, as a program asks with
@@ -168,11 +245,7 @@ module Tesserula
       # terminal can then go into another view.
       def close : Nil
         return if @closed
-        stop_copy_mode if copying?
-        stop_hints if hinting?
-        close_search if searching?
-        @prompt.try(&.remove)
-        ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
+        unhook
         @closed = true
         surface = @region.surface
         @before_frame.try { |block| surface.off_before_frame(block) }
@@ -180,9 +253,6 @@ module Tesserula
         @on_event.try { |block| @terminal.off(block) }
         @terminal.notify = nil
         {@blink_timer, @cursor_timer, @animation_timer, @flash_timer, @edge_timer, @glide}.each &.try(&.cancel)
-        @region.cursor = nil
-        @region.glyphs = nil
-        @region.pointer_colors = nil
       end
 
       def closed? : Bool
@@ -193,18 +263,18 @@ module Tesserula
 
       private def listen : Nil
         hear(Grid::Event::Resize) { fit }
-        hear(Grid::Event::Focus) { @region.surface.invalidate; @stale = true }
-        hear(Grid::Event::Blur) { @region.surface.invalidate; @stale = true }
+        hear(Grid::Event::Focus) { focus_changed }
+        hear(Grid::Event::Blur) { focus_changed }
         hear(Grid::Event::Scroll) { |ev| scroll(ev) }
         hear(Grid::Event::Press) { |ev| press(ev) }
         hear(Grid::Event::Motion) do |ev|
-          hover(link_at(*pointed(ev)))
+          hover(*pointed(ev), ev.mods)
           drag(ev)
         end
         hear(Grid::Event::Release) { |ev| release(ev) }
-        hear(Grid::Event::Leave) { hover(nil) }
+        hear(Grid::Event::Leave) { hover(-1, -1, Mods::None) }
         hear(Grid::Event::Click) do |ev|
-          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = link_at(*pointed(ev)))
+          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = clicked_link(ev))
           @link_handlers.each &.call(link)
           ev.stop
         end
@@ -223,7 +293,8 @@ module Tesserula
       end
 
       private def hear(type : T.class, &block : T ->) : Nil forall T
-        @region.on(T, first: true) { |ev| block.call(ev) unless @closed }
+        region = @region
+        @region.on(T, first: true) { |ev| block.call(ev) unless @closed || !region.same?(@region) }
       end
 
       # Whether keys and text are for the search prompt or copy mode.
@@ -256,13 +327,30 @@ module Tesserula
 
       private def fit : Nil
         return if @region.width <= 0 || @region.height <= 0
-        @terminal.resize(@region.width, @region.height)
+        if handler = @resize_handler
+          handler.call(@region.width, @region.height)
+        else
+          @terminal.resize(@region.width, @region.height)
+        end
         @stale = true
       end
 
-      private def hover(link : Link?) : Nil
-        link = nil if @link_handlers.empty?
-        @region.pointer = (link && PointerShape::Pointer) || @terminal.pointer_shape || PointerShape::Text
+      private def focus_changed : Nil
+        @dim_inactive > 0 ? redraw : @region.surface.invalidate
+        @stale = true
+      end
+
+      # The hyperlink a click of *ev* opens: the one at the pointer, else the
+      # plain URL there with Ctrl held.
+      private def clicked_link(ev : Grid::Event::Pointer) : Link?
+        x, y = pointed(ev)
+        link_at(x, y) || (url_at(x, y).try { |url| Link.new("", url) } if ev.mods.control?)
+      end
+
+      private def hover(x : Int32, y : Int32, mods : Mods) : Nil
+        link = link_at(x, y) unless @link_handlers.empty?
+        url = !@link_handlers.empty? && mods.control? && url_at(x, y)
+        @region.pointer = (link || url ? PointerShape::Pointer : nil) || @terminal.pointer_shape || PointerShape::Text
         return if link == @hovered
         @hovered = link
         @stale = true
@@ -281,7 +369,7 @@ module Tesserula
         when Event::ClipboardRead
           reply = event.reply
           known = @region.surface.read_clipboard(event.mime, primary: !event.target.clipboard?) { |data| reply.call(data) }
-          reply.call(nil) unless known
+          (event.unavailable || reply.partial(nil)).call unless known
         when Event::ClipboardTypes
           types = event.reply
           known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
@@ -308,7 +396,8 @@ module Tesserula
                                  end
       end
 
-      private def flash : Nil
+      # Flashes the view for a moment, as the bell does with `#visual_bell?`.
+      def flash : Nil
         @flashing = true
         redraw
         @flash_timer.try &.cancel
@@ -595,18 +684,31 @@ module Tesserula
             attr = attr.with_underline(attr.underline_style.single? ? UnderlineStyle::Double : UnderlineStyle::Single)
           end
           theme = @region.surface.theme
-          if theme.minimum_contrast > 1.0 && !attr.invisible?
+          contrast = theme.minimum_contrast > 1.0
+          dim = @dim_inactive > 0 && !mark.current? && !mark.match? && !@region.focused?
+          if (contrast || dim) && !attr.invisible?
             if attr.reverse?
               fg, bg = bg, fg
               attr &= ~Attr::Reverse
             end
-            fg = Color.rgb(Palette.ensure_contrast(rgb(theme.rgba(fg)), rgb(theme.rgba(bg)), theme.minimum_contrast))
+            back = rgb(theme.rgba(bg))
+            fg = Color.rgb(Palette.ensure_contrast(rgb(theme.rgba(fg)), back, theme.minimum_contrast)) if contrast
+            if dim
+              fg = fade(rgb(theme.rgba(fg)), back)
+              ul = ul.try { |color| fade(rgb(theme.rgba(color)), back) }
+            end
           end
-          start_blink if attr.blink?
+          start_blink if attr.blink? && @blink
           @region.surface.styles.intern(Grid::Style.new(fg, bg, bold: attr.bold?, faint: attr.faint?,
             italic: attr.italic?, underline: attr.underline_style, struck: attr.struck?, reverse: attr.reverse?,
             invisible: attr.invisible? || (@blink_off && attr.blink?), underline_color: ul, overline: style.overline))
         end
+      end
+
+      # *fore* moved `#dim_inactive` of the way to *back*.
+      private def fade(fore : Palette::RGB, back : Palette::RGB) : Color
+        mix = ->(a : UInt8, b : UInt8) { (a + (b.to_f - a) * @dim_inactive).round.to_u8 }
+        Color.rgb({mix.call(fore[0], back[0]), mix.call(fore[1], back[1]), mix.call(fore[2], back[2])})
       end
 
       # The background mixed with a share of palette color *index*.
@@ -674,12 +776,19 @@ module Tesserula
         draw_inline(canvas, t)
       end
 
-      # Moves the animations on and wakes the view for their next frame.
-      private def animate : Nil
+      # Moves the animations on to *now* and wakes the view for their next
+      # frame, which moves them on to when it was due: they keep their pace
+      # however late timers run.
+      private def animate(now : Float64 = Tesserula.now_ms) : Nil
         @animation_timer.try &.cancel
         @animation_timer = nil
-        return unless wait = @terminal.graphics.animate(Tesserula.now_ms)
-        @animation_timer = @region.surface.after(Math.max(wait, 1.0)) { animate }
+        return unless wait = @terminal.graphics.animate(now)
+        at = now + wait
+        @animation_timer = @region.surface.after(Math.max(at - Tesserula.now_ms, 1.0)) do
+          @animation_timer = nil
+          animate(Math.max(at, Tesserula.now_ms))
+          redraw
+        end
       end
 
       # Shows *image* in *area* (x, y, width, height in cells), cut to the
@@ -875,3 +984,4 @@ require "./view/selection"
 require "./view/search"
 require "./view/copy_mode"
 require "./view/hints"
+require "./view/urls"

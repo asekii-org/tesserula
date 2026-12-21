@@ -153,6 +153,14 @@ describe VT::Emulator do
       t.command_line.should eq "echo a;b\\c"
     end
 
+    it "reports the command line of E when no C came" do
+      t = term
+      lines = [] of String?
+      t.feed("\e]633;A\a\e]633;E;make\a\e]633;D;0\a\e]133;A\a\e]633;E;ls\a\e]133;D;0\a")
+      t.each_event { |ev| lines << ev.command_line if ev.is_a?(Tesserula::Terminal::Event::CommandFinished) }
+      lines.should eq ["make", "ls"]
+    end
+
     it "takes the directory from P;Cwd" do
       t = term
       t.feed("\e]633;P;Cwd=/tmp/a b\a")

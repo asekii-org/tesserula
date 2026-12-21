@@ -34,7 +34,7 @@ class Tesserula::VT::Emulator
         prompt_started(@click_events) unless @terminal.cell(0, @terminal.cursor[1]).mark.prompt?
       end
     when "C" then @terminal.mark_output(given_command_line(rest))
-    when "D" then @terminal.mark_command_finished(options.first?.try(&.to_i?))
+    when "D" then @terminal.mark_command_finished(options.first?.try(&.to_i?), @said_command_line)
     end
   end
 
@@ -77,7 +77,7 @@ class Tesserula::VT::Emulator
       @special_keys = false
       @terminal.redraws_prompt = false
     when "C" then @terminal.mark_output(@said_command_line)
-    when "D" then @terminal.mark_command_finished(rest.partition(';')[0].to_i?)
+    when "D" then @terminal.mark_command_finished(rest.partition(';')[0].to_i?, @said_command_line)
     when "E" then @said_command_line = vscode_unescape(rest.partition(';')[0])
     when "P"
       key, _, value = rest.partition('=')

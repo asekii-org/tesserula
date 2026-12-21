@@ -89,7 +89,10 @@ module Tesserula
       record Clipboard, target : ClipboardTarget, text : String, data : Hash(String, Bytes)? = nil
       # The terminal wants what the clipboard *target* holds as *mime*
       # (`Terminal#read_clipboard`); *reply* takes the data, nil for none.
-      record ClipboardRead, target : ClipboardTarget, mime : String, reply : Proc(Bytes?, Nil)
+      # *unavailable*, when given, is called instead where the host cannot
+      # read *target* at all.
+      record ClipboardRead, target : ClipboardTarget, mime : String, reply : Proc(Bytes?, Nil),
+        unavailable : Proc(Nil)? = nil
       # The terminal wants the MIME types the clipboard *target* holds
       # (`Terminal#clipboard_types`), which *reply* takes.
       record ClipboardTypes, target : ClipboardTarget, reply : Proc(Array(String), Nil)

@@ -80,6 +80,23 @@ describe Program do
     seen.last.should be_nil
   end
 
+  it "hands a program off to another image of the process" do
+    old = Host.new
+    old.program.hand_off.should be_nil
+    old.program.start(["sh", "-c", "read a; echo got $a; exit 3"])
+    fd, pid = old.program.hand_off.not_nil!
+    (LibC.fcntl(fd, LibC::F_GETFD) & LibC::FD_CLOEXEC).should eq 0
+    pid.should eq old.program.pty.pid
+    host = Host.new
+    host.program.adopt(fd, pid)
+    (LibC.fcntl(fd, LibC::F_GETFD) & LibC::FD_CLOEXEC).should eq LibC::FD_CLOEXEC
+    expect_raises(IO::Error) { host.program.adopt(fd, pid) }
+    host.program.write("x\r")
+    host.run_until { !host.exits.empty? }
+    host.output.to_s.should contain "got x"
+    host.exits.map(&.try(&.exit_code)).should eq [3]
+  end
+
   it "kills a program that ignores the hangup" do
     host = Host.new
     host.program.start(["sh", "-c", "trap '' HUP; echo up; while :; do sleep 0.05; done"])

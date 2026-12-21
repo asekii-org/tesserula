@@ -35,8 +35,10 @@ module Tesserula
 
     # Marks the cursor as the end of a command's output (OSC 133 D) that
     # ended with *exit_code*; the prompt of one that failed is marked so.
+    # *command_line* is the command's, when `#mark_output` did not get it.
     # Emits `Event::CommandFinished`.
-    def mark_command_finished(exit_code : Int32? = nil) : Nil
+    def mark_command_finished(exit_code : Int32? = nil, command_line : String? = nil) : Nil
+      @command_line = command_line if command_line
       @screen.mark_failed if exit_code && exit_code != 0
       forget_output_end
       ref = main.list[main.cursor.y]

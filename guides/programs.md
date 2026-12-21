@@ -26,7 +26,7 @@ window.run
 
 - `start` runs the user's shell without *argv*. `TERM` is `dumb` unless you
   pass `term:`; pass the one whose escape sequences you read. The program also
-  gets `TERM_PROGRAM=tesserula`.
+  gets `TERM_PROGRAM=tesserula`; `VT::Runner` names its emulator instead.
 - Handlers run on the thread of the surface. Output may end inside a
   character: a reader of escape sequences has to keep the rest for the next
   call.
@@ -38,6 +38,22 @@ window.run
   program ended and all it wrote was handed on.
 - `Tesserula::PTY` is the pseudo-terminal without a terminal: spawn, read,
   write, resize, and the keys that send signals.
+
+## Keeping programs over an upgrade
+
+A process that replaces itself with `exec`, such as a server upgrading in
+place, can keep its programs running:
+
+```crystal
+fd, pid = program.hand_off.not_nil!   # the line survives exec now
+# … exec the new image, passing fd and pid on …
+program.adopt(fd, pid)                # in the new image
+```
+
+- `VT::Runner#hand_off` and `#adopt` do the same for a runner; pass
+  `Emulator#resume_token` on, and the records with `Resume::Records#restore`.
+- The screen does not go along: hand on a capture (`Emulator#capture`) and
+  feed it to the new terminal before `adopt`.
 
 ## Starting programs again
 
@@ -58,6 +74,8 @@ end
 - `report` refuses processes of other users, processes outside the tree of the
   leader and processes on another terminal line. Check the signature of the
   report before: `tesserula/vt` does.
+- `restore` puts back records as they were, such as those handed on over an
+  upgrade.
 - A record outlives its program by `grace`, so the records of a terminal that
   shuts down are still there to save.
 - `Rules.builtin` knows a few programs; add your own with `<<`.

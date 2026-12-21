@@ -209,10 +209,17 @@ describe VT::Emulator do
       sent = [] of String
       t.emulator.on_output { |bytes| sent << String.new(bytes) }
       t.feed("\e]5522;type=read:loc=primary;#{b64("text/plain")}\e\\")
-      sent.should eq ["\e]5522;type=read:status=OK:loc=primary\e\\"]
+      sent.should be_empty
       later.first.call("x".to_slice)
-      sent.last.should eq "\e]5522;type=read:status=DATA:mime=#{b64("text/plain")};#{b64("x")}\e\\" \
+      sent.join.should eq "\e]5522;type=read:status=OK:loc=primary\e\\" \
+                          "\e]5522;type=read:status=DATA:mime=#{b64("text/plain")};#{b64("x")}\e\\" \
                           "\e]5522;type=read:status=DONE\e\\"
+    end
+
+    it "answers ENOSYS where the host cannot read the clipboard" do
+      t = term(read_clipboard: true)
+      t.terminal.on_event { |event| event.unavailable.try(&.call) if event.is_a?(E::ClipboardRead) }
+      reply(t, "\e]5522;type=read:id=r;#{b64("text/plain")}\e\\").should eq "\e]5522;type=read:status=ENOSYS:id=r\e\\"
     end
 
     it "refuses a read" do

@@ -57,6 +57,28 @@ module Tesserula
     getter pid : Int32? = nil
     @queue = IO::Memory.new
 
+    def initialize
+    end
+
+    private def initialize(@fd : Int32, @pid : Int32?)
+    end
+
+    # Returns a line taken over from an earlier image of this process: the
+    # master descriptor *fd* that `#keep_across_exec` kept, and the program's
+    # *pid*, a child of this process.
+    def self.adopt(fd : Int32, pid : Int32?) : PTY
+      LibC.fcntl(fd, LibC::F_SETFD, LibC::FD_CLOEXEC)
+      new(fd, pid)
+    end
+
+    # Lets the line survive `exec`, or no longer without *keep*, so the next
+    # image of this process takes it over with `.adopt`; returns its
+    # descriptor.
+    def keep_across_exec(keep : Bool = true) : Int32
+      LibC.fcntl(@fd, LibC::F_SETFD, keep ? 0 : LibC::FD_CLOEXEC) if @fd >= 0
+      @fd
+    end
+
     # Returns *shell* when given, else `SHELL`, else the passwd entry's
     # shell, else `/bin/sh`.
     def self.user_shell(shell : String? = nil) : String
