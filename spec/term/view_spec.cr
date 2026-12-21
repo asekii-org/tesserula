@@ -267,6 +267,18 @@ describe Terminal::View do
     colors[2][0].should be > colors[2][2]
   end
 
+  it "keeps search matches visible in tinted rows" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    view.terminal.start_context(:remote)
+    view.terminal.write("find me")
+    view.terminal.search("me")
+    frame(surface)
+    bg = ->(x : Int32) { surface.styles[surface.root.canvas.cells[x].style].bg }
+    bg.call(5).should_not eq bg.call(2)
+    bg.call(5).should eq Tesserula::Color.index(208)
+  end
+
   it "paints the badge" do
     shown = Shown.new(20, 10)
     lit = -> { (10...20).sum { |x| (0...2).count { |y| (0..4).any? { |i| shown.color(x, y, 0.5, i / 5).sum(&.to_i) > 0 } } } }

@@ -9,7 +9,7 @@ class Tesserula::Terminal::View
   private HINT_PATTERN = Regex.new(
     "(?:https?|ftp|file)://[^\\s<>\"'`]*[^\\s<>\"'`.,;:!?)\\]}]" \
     "|(?<![\\w/])(?:~|\\.{1,2})?/[\\w.+\\-@%~]+(?:/[\\w.+\\-@%~]*)*" \
-    "|\\b[0-9a-f]{7,40}\\b")
+    "|\\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\\b")
   # The characters of labels, easy ones first.
   private HINT_KEYS = "asdfghjklqwertyuiopzxcvbnm"
 

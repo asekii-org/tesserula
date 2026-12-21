@@ -570,7 +570,8 @@ module Tesserula
             fg, bg = MATCH_COLOR, mark.current? ? CURRENT_BACKGROUND : MATCH_BACKGROUND
             attr &= ~Attr::Reverse
           end
-          if (mark.remote? || mark.elevated?) && style.bg == Palette::BACKGROUND && !attr.reverse? && !mark.selected?
+          if (mark.remote? || mark.elevated?) && style.bg == Palette::BACKGROUND && !attr.reverse? &&
+             (mark & (Mark::Selected | Mark::Match | Mark::Current)).none?
             bg = tint(mark.elevated? ? 1 : 4)
           end
           cursor = @terminal.extra_cursor_color || Color.new(Palette::CURSOR)
