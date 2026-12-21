@@ -364,7 +364,7 @@ class Tesserula::VT::Emulator
     reset_kitty
     reset_sixel
     reset_statuses
-    @notification = nil
+    reset_notes
     reset_activations
     reset_dnd
     @terminal.clear_glyphs

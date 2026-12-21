@@ -36,6 +36,15 @@ module Tesserula
       # Returns the name of a sound in the sound theme, nil for the desktop's
       # choice.
       getter sound : String?
+      # Returns the name of the program it comes from, nil for the terminal's.
+      getter app_name : String?
+      # Returns the icon's name of the program it comes from, shown apart from
+      # `#icon` where the desktop can.
+      getter app_icon : String?
+      # Returns the kinds it is of, by which users filter them out.
+      getter types : Array(String)
+      # Returns whether a click brings the window to the front.
+      getter? focus : Bool
       getter? closed = false
 
       @activate_handlers = [] of Proc(Int32?, Nil)
@@ -43,7 +52,7 @@ module Tesserula
 
       # :nodoc:
       def initialize(@title, @body, @id, @icon, @image, @urgency, @occasion, @buttons, @timeout, @sound,
-                     &@take_back : Notification ->)
+                     @app_name, @app_icon, @types, @focus, &@take_back : Notification ->)
       end
 
       # Calls *block* when the user clicks the notification, with the index of
@@ -84,7 +93,10 @@ module Tesserula
     #
     # *id* replaces the last one of that id. *icon* names an icon or a file,
     # *image* is a picture in its place, *buttons* are the labels of buttons,
-    # *timeout* how long it shows and *sound* a name from the sound theme.
+    # *timeout* how long it shows (zero: until closed) and *sound* a name from
+    # the sound theme, `"silent"` for none. *app_name* and *app_icon* name
+    # the program it comes from, *types* are kinds to filter by, and *focus*
+    # brings the window to the front on a click.
     #
     # ```
     # note = term.notify("Build failed", "3 errors", urgency: :critical, buttons: ["Show", "Retry"])
@@ -94,8 +106,10 @@ module Tesserula
                urgency : Notification::Urgency = Notification::Urgency::Normal,
                occasion : Notification::Occasion = Notification::Occasion::Always,
                buttons : Array(String) = [] of String, timeout : Time::Span? = nil,
-               sound : String? = nil) : Notification
-      note = Notification.new(title, body, id, icon, image, urgency, occasion, buttons, timeout, sound) do |gone|
+               sound : String? = nil, app_name : String? = nil, app_icon : String? = nil,
+               types : Array(String) = [] of String, focus : Bool = true) : Notification
+      note = Notification.new(title, body, id, icon, image, urgency, occasion, buttons, timeout, sound,
+        app_name, app_icon, types, focus) do |gone|
         emit Event::NotificationClosed.new(gone)
       end
       emit Event::Notification.new(note)

@@ -36,7 +36,7 @@ from 1, row first. Each guide lists the sequences, their form and the call.
 | [Contexts](protocols/contexts.md)                        | OSC 3008                                                      |
 | [Shell integration](protocols/shell_integration.md)      | OSC 133, 633, SetMark                                         |
 | [Working directory](protocols/working_directory.md)      | OSC 7, 9;9, 633 `P;Cwd`, 1337 `CurrentDir`                    |
-| [Notifications](protocols/notifications.md)              | OSC 9, 99, 777                                                |
+| [Notifications](protocols/notifications.md)              | OSC 9, 99 (icons, buttons, sounds, answers), 777              |
 | [Program status](protocols/program_status.md)            | OSC 7501, OSC 9;4                                             |
 | [Pointer shape](protocols/pointer_shape.md)              | OSC 22                                                        |
 | [User variables and badge](protocols/user_vars.md)       | OSC 1337 `SetUserVar`, `SetBadgeFormat`                       |

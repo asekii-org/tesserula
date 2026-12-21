@@ -165,6 +165,53 @@ describe "notifications" do
     ]
   end
 
+  it "reads OSC 99 icons, buttons, sounds, expiry, names and types" do
+    t = term
+    png = Tesserula::PNG.encode(Bytes.new(4 * 4, 255_u8), 2, 2)
+    t.feed("\e]99;i=a:d=0:n=#{b64("nope")}:n=#{b64("x")}:N=#{b64("warn")}:f=#{b64("app")}:t=#{b64("mail")};Hi\a")
+    t.feed("\e]99;i=a:d=0:p=buttons;Yes\u2028No\a")
+    t.feed("\e]99;i=a:d=0:p=icon:e=1:g=ic1;#{Base64.strict_encode(png)[0, 8]}\a")
+    t.feed("\e]99;i=a:d=0:p=icon:e=1;#{Base64.strict_encode(png)[8..]}\a")
+    t.feed("\e]99;i=a:w=1500:s=#{b64("silent")}:a=-focus:p=body;there\a")
+    t.feed("\e]99;g=ic1:w=0:s=#{b64("system")}:u=2;Again\a")
+    notes = events(t).compact_map { |e| e.as?(T::Event::Notification).try(&.notification) }
+    a, b = notes
+    {a.title, a.body, a.id, a.icon, a.app_icon, a.app_name, a.types, a.buttons}.should eq(
+      {"Hi", "there", "a", "nope", "dialog-warning", "app", ["mail"], ["Yes", "No"]})
+    {a.timeout, a.sound, a.focus?, a.image.try(&.width)}.should eq({1500.milliseconds, "silent", false, 2})
+    {b.timeout, b.sound, b.focus?, b.urgency, b.image.try(&.width)}.should eq({Time::Span.zero, nil, true, T::Notification::Urgency::Critical, 2})
+  end
+
+  it "answers OSC 99 clicks, closes and queries" do
+    t = term
+    t.feed("\e]99;i=n1:a=report:c=1:d=0;One\a\e]99;i=n1:p=buttons;A\u2028B\e\\")
+    t.feed("\e]99;a=report;Two\a\e]99;i=n<3>;Three\a")
+    one, two, three = events(t).compact_map { |e| e.as?(T::Event::Notification).try(&.notification) }
+    three.id.should eq "n3"
+    reply(t, "\e]99;i=q:p=alive;\a").should eq "\e]99;i=q:p=alive;n1,n3\a"
+    one.activated(1)
+    two.activated
+    String.new(t.take_output).should eq "\e]99;i=n1;2\e\\\e]99;i=0;\a"
+    t.feed("\e]99;i=n1:p=close;\a")
+    events(t).any?(T::Event::NotificationClosed).should be_true
+    one.closed!
+    String.new(t.take_output).should eq "\e]99;i=n1:p=close;\e\\"
+    three.closed!
+    String.new(t.take_output).should eq ""
+    reply(t, "\e]99;i=q:p=alive;\a").should eq "\e]99;i=q:p=alive;\a"
+    reply(t, "\e]99;i=q:p=?;\a").should start_with "\e]99;i=q:p=?;a=focus,report:c=1:N=1:"
+  end
+
+  it "reports no close of a notification replaced by one of its id" do
+    t = term
+    t.feed("\e]99;i=r:c=1;Old\a\e]99;i=r:c=1;New\a")
+    old, new = events(t).compact_map { |e| e.as?(T::Event::Notification).try(&.notification) }
+    old.closed!
+    String.new(t.take_output).should eq ""
+    new.closed!
+    String.new(t.take_output).should eq "\e]99;i=r:p=close;\a"
+  end
+
   it "skips other parts and drops what gathers on RIS" do
     t = term
     t.feed("\e]99;i=2:p=icon;x\a\e]99;i=3:d=0;Half\a\ec\e]99;i=3;Whole\a")

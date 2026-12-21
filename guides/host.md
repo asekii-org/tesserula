@@ -38,6 +38,8 @@ A new one with the same `id` replaces the one on the desktop. `occasion:
 :unfocused` shows it only while the window lacks the focus. The window shows them
 with `notify-send` (libnotify 0.8 or later).
 
+A click brings the window to the front unless `focus?` is false; `app_icon`
+goes to the desktop as the icon and the notification's own icon as its image.
 A host of your own calls `Notification#activated` and `#closed!`.
 
 ## Clipboard

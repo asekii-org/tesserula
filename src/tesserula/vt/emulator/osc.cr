@@ -32,7 +32,7 @@ class Tesserula::VT::Emulator
     when 3008                         then osc_context(arg)
     when 633                          then osc_vscode(arg)
     when 777                          then osc_notify(arg)
-    when 99                           then osc_kitty_notify(arg)
+    when 99                           then osc_kitty_notify(arg, bell)
     when 1337                         then osc_iterm(arg, bell)
     when 30001                        then @terminal.colors.push
     when 30101                        then @terminal.colors.pop
@@ -158,55 +158,5 @@ class Tesserula::VT::Emulator
     return unless command == "notify"
     title, _, body = rest.partition(';')
     @terminal.notify(title.scrub, body.scrub)
-  end
-
-  # The longest title and body OSC 99 chunks gather to.
-  private NOTIFY_BYTES = 4096
-
-  # Title and body gathered from OSC 99 chunks (`d=0`), with their id.
-  @notification : {String, String, String}? = nil
-
-  # OSC 99: `metadata;payload`, kitty's desktop notifications. Title and body
-  # parts, urgency and occasion; chunks with `d=0` gather until the last one.
-  private def osc_kitty_notify(arg : String) : Nil
-    meta, _, payload = arg.partition(';')
-    id = ""
-    done = true
-    part = "title"
-    encoded = false
-    urgency = Terminal::Notification::Urgency::Normal
-    occasion = Terminal::Notification::Occasion::Always
-    meta.split(':') do |pair|
-      key, _, value = pair.partition('=')
-      case key
-      when "i" then id = value
-      when "d" then done = value != "0"
-      when "p" then part = value
-      when "e" then encoded = value == "1"
-      when "u"
-        urgency = case value
-                  when "0" then Terminal::Notification::Urgency::Low
-                  when "2" then Terminal::Notification::Urgency::Critical
-                  else          Terminal::Notification::Urgency::Normal
-                  end
-      when "o"
-        occasion = case value
-                   when "unfocused" then Terminal::Notification::Occasion::Unfocused
-                   when "invisible" then Terminal::Notification::Occasion::Hidden
-                   else                  Terminal::Notification::Occasion::Always
-                   end
-      end
-    end
-    return unless part.in?("title", "body")
-    text = encoded ? (String.new(Base64.decode(payload)) rescue return) : payload
-    pending = @notification
-    pending = {id, "", ""} unless pending && pending[0] == id
-    title, body = part == "title" ? {pending[1] + text, pending[2]} : {pending[1], pending[2] + text}
-    if done || title.bytesize + body.bytesize > NOTIFY_BYTES
-      @notification = nil
-      @terminal.notify(title.scrub, body.scrub, id: id.presence, urgency: urgency, occasion: occasion)
-    else
-      @notification = {id, title, body}
-    end
   end
 end
