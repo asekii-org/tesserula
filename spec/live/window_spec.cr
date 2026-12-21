@@ -418,6 +418,7 @@ describe "a terminal in a window" do
         t.cursor_visible = false
         t.write("██", Terminal::Pen.new(blink: true))
       end
+      wait_for("the text drawn") { app.color(0, 0) != GRAY }
       seen = Set({UInt8, UInt8, UInt8}).new
       wait_for("both phases") { seen << app.color(0, 0); seen.size == 2 }
       seen.should eq Set{WHITE, BLACK}
