@@ -268,13 +268,13 @@ module Tesserula
         hear(Grid::Event::Scroll) { |ev| scroll(ev) }
         hear(Grid::Event::Press) { |ev| press(ev) }
         hear(Grid::Event::Motion) do |ev|
-          hover(link_at(*pointed(ev)))
+          hover(*pointed(ev), ev.mods)
           drag(ev)
         end
         hear(Grid::Event::Release) { |ev| release(ev) }
-        hear(Grid::Event::Leave) { hover(nil) }
+        hear(Grid::Event::Leave) { hover(-1, -1, Mods::None) }
         hear(Grid::Event::Click) do |ev|
-          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = link_at(*pointed(ev)))
+          next unless ev.button == 1 && !@dragged && !copying? && !@link_handlers.empty? && (link = clicked_link(ev))
           @link_handlers.each &.call(link)
           ev.stop
         end
@@ -340,9 +340,17 @@ module Tesserula
         @stale = true
       end
 
-      private def hover(link : Link?) : Nil
-        link = nil if @link_handlers.empty?
-        @region.pointer = (link && PointerShape::Pointer) || @terminal.pointer_shape || PointerShape::Text
+      # The hyperlink a click of *ev* opens: the one at the pointer, else the
+      # plain URL there with Ctrl held.
+      private def clicked_link(ev : Grid::Event::Pointer) : Link?
+        x, y = pointed(ev)
+        link_at(x, y) || (url_at(x, y).try { |url| Link.new("", url) } if ev.mods.control?)
+      end
+
+      private def hover(x : Int32, y : Int32, mods : Mods) : Nil
+        link = link_at(x, y) unless @link_handlers.empty?
+        url = !@link_handlers.empty? && mods.control? && url_at(x, y)
+        @region.pointer = (link || url ? PointerShape::Pointer : nil) || @terminal.pointer_shape || PointerShape::Text
         return if link == @hovered
         @hovered = link
         @stale = true
@@ -969,3 +977,4 @@ require "./view/selection"
 require "./view/search"
 require "./view/copy_mode"
 require "./view/hints"
+require "./view/urls"

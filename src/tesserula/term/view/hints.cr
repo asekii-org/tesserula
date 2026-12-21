@@ -4,12 +4,15 @@ class Tesserula::Terminal::View
   # that picks it.
   record Hint, label : String, text : String, x : Int32, y : Int32, link : Link? = nil
 
-  # What hints find in the text besides hyperlinks: URLs, paths and git
-  # commit hashes.
-  private HINT_PATTERN = Regex.new(
-    "(?:https?|ftp|file)://[^\\s<>\"'`]*[^\\s<>\"'`.,;:!?)\\]}]" \
-    "|(?<![\\w/])(?:~|\\.{1,2})?/[\\w.+\\-@%~]+(?:/[\\w.+\\-@%~]*)*" \
-    "|\\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\\b")
+  # What hints find in the text besides hyperlinks, the first that matches
+  # a place winning: URLs, IP addresses with an optional port, paths with a
+  # slash and an optional `:line:column`, and git commit hashes.
+  private HINT_PATTERNS = {
+    URL,
+    /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/,
+    %r{(?:~|\.{1,2})?/?[\w.\-+@%~]+(?:/[\w.\-+@%~]+)+/?(?::\d+(?::\d+)?)?},
+    /\b(?=[0-9]*[a-f])(?=[a-f]*[0-9])[0-9a-f]{7,40}\b/,
+  }
   # The characters of labels, easy ones first.
   private HINT_KEYS = "asdfghjklqwertyuiopzxcvbnm"
 
@@ -67,10 +70,18 @@ class Tesserula::Terminal::View
       end
       next if ref.flags.wrapped? && y + 1 < rows
       text = line.to_s
-      text.scan(HINT_PATTERN) do |m|
-        start = text.byte_index_to_char_index(m.byte_begin) || next
-        x0, y0 = places[start]
-        found << {m[0], x0, y0, nil} unless found.any? { |f| f[3] && f[1] == x0 && f[2] == y0 }
+      taken = [] of Range(Int32, Int32)
+      HINT_PATTERNS.each_with_index do |pattern, kind|
+        text.scan(pattern) do |m|
+          word = kind == 0 ? View.trim_url(m[0]) : m[0]
+          span = m.byte_begin...(m.byte_begin + word.bytesize)
+          next if word.empty? || taken.any? { |r| r.begin < span.end && span.begin < r.end }
+          taken << span
+          start = text.byte_index_to_char_index(m.byte_begin) || next
+          x0, y0 = places[start]
+          word = View.full_url(word) if kind == 0
+          found << {word, x0, y0, nil} unless found.any? { |f| f[3] && f[1] == x0 && f[2] == y0 }
+        end
       end
       line = String::Builder.new
       places.clear
@@ -118,7 +129,7 @@ class Tesserula::Terminal::View
 
   private def pick_hint(hint : Hint, copy : Bool) : Nil
     stop_hints
-    link = hint.link || (Link.new("", hint.text) if hint.text.includes?("://"))
+    link = hint.link || (Link.new("", hint.text) if hint.text.matches?(/\A(?:[a-z]+:\/\/|mailto:)/))
     if link && !copy && !@link_handlers.empty?
       @link_handlers.each &.call(link)
     else

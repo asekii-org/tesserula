@@ -176,6 +176,26 @@ describe Terminal::View do
     view.terminal.view_offset.should eq 3
   end
 
+  it "opens plain URLs clicked with Ctrl" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    opened = [] of String
+    view.on_link { |link| opened << link.uri }
+    view.terminal.write("see https://example.org/a_(b).\ngo www.ex.com/x")
+    frame(surface)
+    click = ->(x : Int32, y : Int32, mods : Tesserula::Mods) do
+      surface.deliver(Grid::Event::Click.new(surface.root, x, y, 0.5, 0.5, mods, 0_u32, 1, 1))
+    end
+    click.call(10, 0, Tesserula::Mods::None)
+    opened.should be_empty
+    view.url_at(8, 1).should eq "https://example.org/a_(b)"
+    view.url_at(9, 1).should be_nil
+    click.call(10, 0, Tesserula::Mods::Control)
+    click.call(3, 1, Tesserula::Mods::Control)
+    click.call(5, 2, Tesserula::Mods::Control)
+    opened.should eq ["https://example.org/a_(b)", "https://example.org/a_(b)", "https://www.ex.com/x"]
+  end
+
   it "draws the badge over the top right, its variables filled in" do
     surface = Grid::Surface.new(20, 10)
     view = Terminal::View.new(surface.root)
@@ -216,26 +236,26 @@ describe Terminal::View do
     opened = [] of String
     hand.view.on_link { |link| opened << link.uri }
     hand.term.link("https://ex.org/d", &.write("docs"))
-    hand.term.write(" see /etc/hosts\nurl https://example.org/a.\ncommit 1a2b3c4d")
+    hand.term.write(" see /etc/hosts\nurl https://example.org/a.\ncommit 1a2b3c4d src/a.cr:12 10.0.0.1:80")
     hand.draw
     hand.surface.key(Tesserula::KeyEvent.new(code: 'e'.ord.to_u32, mods: Tesserula::Mods::Control | Tesserula::Mods::Shift))
     hand.view.hinting?.should be_true
     hand.view.hints.map { |h| {h.label, h.text, h.x, h.y} }.should eq [
-      {"a", "1a2b3c4d", 7, 2}, {"s", "https://example.org/a", 4, 1}, {"d", "https://ex.org/d", 0, 0},
-      {"f", "/etc/hosts", 9, 0},
+      {"a", "1a2b3c4d", 7, 2}, {"s", "src/a.cr:12", 16, 2}, {"d", "10.0.0.1:80", 28, 2},
+      {"f", "https://example.org/a", 4, 1}, {"g", "https://ex.org/d", 0, 0}, {"h", "/etc/hosts", 9, 0},
     ]
     hand.draw
     canvas = hand.surface.root.canvas
     canvas.cells[2 * 40 + 7].rune.should eq 'a'.ord
-    hand.type("s")
+    hand.type("f")
     hand.view.hinting?.should be_false
     opened.should eq ["https://example.org/a"]
     hand.draw
     canvas.cells[2 * 40 + 7].rune.should eq '1'.ord
     hand.view.start_hints
-    hand.type("D")
+    hand.type("G")
     hand.view.start_hints
-    hand.type("xf")
+    hand.type("xh")
     hand.copied.should eq ["https://ex.org/d", "/etc/hosts"]
     hand.view.start_hints
     hand.key(:escape)

@@ -82,8 +82,8 @@ your handlers.
 
 ## Hints
 
-`terminal.hints` (or `view.start_hints`) labels the hyperlinks, URLs, paths and
-git hashes on the screen, the nearest the bottom first. Typing a label opens
+`terminal.hints` (or `view.start_hints`) labels the hyperlinks, URLs, IP
+addresses, paths (with a `:line:column`) and git hashes on the screen, the nearest the bottom first. Typing a label opens
 its link through `on_link`, or copies the text; in capitals it copies. Escape
 ends it, Backspace takes back a key. `view.hints` lists what shows.
 
@@ -103,11 +103,14 @@ term.scroll_to_bottom
 ```crystal
 view.on_link { |link| puts link.uri }
 view.link_at(3, 0)
+view.url_at(3, 0)  # a plain URL in the text there
 ```
 
+A click opens a hyperlink (OSC 8), a click with Ctrl also a plain URL in the
+text: a scheme and `//`, `mailto:` or `www.` (which gains `https://`).
 `Window#serve` opens them in the desktop's program. While a handler takes
 links, the link under the pointer is underlined (twice where it already is)
-and the pointer is a hand.
+and the pointer is a hand, over plain URLs while Ctrl is held.
 
 ## Badge
 
