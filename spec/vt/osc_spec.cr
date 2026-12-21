@@ -102,11 +102,11 @@ describe VT::Emulator do
     t.last_command_output.should eq ""
   end
 
-  pending "keeps where the last command's output ended in a capture" do
+  it "keeps where the last command's output ended in a capture" do
     t = term(10, 6, history: 100)
     t.feed("\e]133;A\a$ ls\r\n\e]133;C\aa\r\nbc\e]133;D;0\ad\r\nlater\r\n")
     copy = term(10, 6, history: 100)
-    copy.feed(t.capture(:vt, true, true))
+    copy.feed(t.capture(state: true))
     copy.last_command_output.should eq "a\nbc"
   end
 

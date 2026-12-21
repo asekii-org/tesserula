@@ -54,6 +54,22 @@ String.new(emulator.take_output) # => "\e[2;1R"
   emulator: `on_drag`, `on_tmux`, `on_activation`, `on_resume`,
   `on_signal_key`.
 
+## Captures
+
+`capture` writes the screen as the escape sequences that recreate it; fed to
+the emulator of a fresh terminal of the same size, it gives the same rows,
+history, marks and cursor:
+
+```crystal
+copy = Tesserula::VT::Emulator.new(Tesserula::Terminal.new(term.cols, term.rows))
+copy.feed(emulator.capture(state: true))
+```
+
+- `history: false` leaves the history out.
+- `state: true` adds the titles, the alternate screen when in use, keyboard
+  protocol flags, modes and margins: what a mirror of the program needs.
+- `Terminal#html` writes the screen as HTML.
+
 ## What it reads
 
 - VT100 to VT500: cursor, editing, margins, tabs, character sets, modes,

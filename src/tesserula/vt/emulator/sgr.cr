@@ -110,36 +110,6 @@ class Tesserula::VT::Emulator
 
   # Writes the SGR parameters of *style* (DECRQSS).
   private def sgr_params(io : IO, style : Terminal::Style) : Nil
-    io << '0'
-    a = style.attr
-    io << ";1" if a.bold?
-    io << ";2" if a.faint?
-    io << ";3" if a.italic?
-    case a.underline_style
-    when .none?
-    when .single? then io << ";4"
-    when .double? then io << ";21"
-    else               io << ";4:" << a.underline_style.value
-    end
-    io << ";5" if a.blink?
-    io << ";7" if a.reverse?
-    io << ";8" if a.invisible?
-    io << ";9" if a.struck?
-    io << ";53" if style.overline
-    sgr_color(io, style.fg, 30, 38) unless style.fg == Palette::FOREGROUND
-    sgr_color(io, style.bg, 40, 48) unless style.bg == Palette::BACKGROUND
-    sgr_color(io, style.ul, -1, 58) unless style.ul == Palette::UNSET
-  end
-
-  private def sgr_color(io : IO, c : UInt32, base : Int32, ext : Int32) : Nil
-    if TrueColor.true?(c)
-      io << ';' << ext << ":2::" << ((c >> 16) & 0xff) << ':' << ((c >> 8) & 0xff) << ':' << (c & 0xff)
-    elsif c < 8 && base > 0
-      io << ';' << base + c
-    elsif c < 16 && base > 0
-      io << ';' << base + 60 + c - 8
-    else
-      io << ';' << ext << ":5:" << c
-    end
+    style.sgr(io)
   end
 end

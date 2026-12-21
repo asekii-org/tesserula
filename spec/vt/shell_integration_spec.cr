@@ -55,7 +55,14 @@ describe VT::Emulator do
       t.click_prompt(0, 1).should be_false
     end
 
-    pending "marks prompt lines (OSC 133 P) and keeps secondary prompts in captures"
+    it "marks prompt lines (OSC 133 P) and keeps secondary prompts in captures" do
+      t = term(20, 5)
+      t.feed("\e]133;A;click_events=1\a$ a\r\n\e]133;P;k=c\a> b")
+      t.take_output
+      t.click_prompt(0, 1).should be_true
+      t.capture.should contain "\e]133;A;k=s\e\\"
+      t.capture.should contain "\e]133;A;click_events=1\e\\"
+    end
   end
 
   describe "command lines in OSC 133 C" do
