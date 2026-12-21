@@ -176,6 +176,27 @@ describe Terminal::View do
     view.terminal.view_offset.should eq 3
   end
 
+  it "underlines the hyperlink under the pointer while links open" do
+    surface = Grid::Surface.new(10, 2)
+    view = Terminal::View.new(surface.root)
+    view.terminal.link("https://example.org", &.write("ab"))
+    view.terminal.write(" c")
+    underline = ->(x : Int32) { surface.styles[surface.root.canvas.cells[x].style].attr.underline_style }
+    pointed = ->(x : Int32) { surface.motion(x, 0, 0.5, 0.5, Tesserula::Mods::None) }
+    frame(surface)
+    pointed.call(0)
+    frame(surface)
+    underline.call(0).none?.should be_true
+    view.on_link { }
+    pointed.call(1)
+    frame(surface)
+    {underline.call(0), underline.call(1), underline.call(3)}.should eq({Tesserula::UnderlineStyle::Single,
+                                                                         Tesserula::UnderlineStyle::Single, Tesserula::UnderlineStyle::None})
+    pointed.call(3)
+    frame(surface)
+    underline.call(0).none?.should be_true
+  end
+
   it "scrolls rows with the wheel and pixels with a touchpad, which glides on" do
     surface = Grid::Surface.new(10, 4)
     view = Terminal::View.new(surface.root)

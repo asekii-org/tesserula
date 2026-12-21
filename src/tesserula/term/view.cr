@@ -44,6 +44,8 @@ module Tesserula
         # An extra cursor: a block, or a line.
         CursorBlock
         CursorLine
+        # Part of the hyperlink under the pointer.
+        Hovered
       end
 
       # The colors of search matches and of what the view writes over the text.
@@ -64,6 +66,8 @@ module Tesserula
       # Hyperlinks by the tag of their cells, less one.
       @links = [] of Link
       @link_tags = {} of Link => UInt32
+      # The hyperlink under the pointer, underlined while links open.
+      @hovered : Link? = nil
       # Images as the grid takes them, with the version they show.
       @pictures = {} of Placement => {UInt64, Grid::Image}
       @slices = {} of {InlineImage, Int32, Int32, Int32} => {UInt64, Grid::Image}
@@ -111,6 +115,7 @@ module Tesserula
       end
 
       # Calls *block* with the hyperlink the user clicks with the left button.
+      # From then on the link under the pointer is underlined.
       #
       # ```
       # view.on_link { |link| Tesserula::Window.open(link.uri) }
@@ -231,8 +236,12 @@ module Tesserula
       end
 
       private def hover(link : Link?) : Nil
-        shape = link && !@link_handlers.empty? ? PointerShape::Pointer : nil
-        @region.pointer = shape || @terminal.pointer_shape || PointerShape::Text
+        link = nil if @link_handlers.empty?
+        @region.pointer = (link && PointerShape::Pointer) || @terminal.pointer_shape || PointerShape::Text
+        return if link == @hovered
+        @hovered = link
+        @stale = true
+        @region.surface.invalidate
       end
 
       private def heard(event : AnyEvent) : Nil
@@ -432,8 +441,13 @@ module Tesserula
         packed = ref[x]
         page = ref.page
         return Grid::Cell.new(style: grid_style(page.styles[packed.style], mark)) if Terminal.placeholder?(packed.rune)
+        tag = 0_u32
+        if packed.link != 0
+          link = page.links[packed.link]
+          tag = tag_of(link)
+          mark |= Mark::Hovered if link == @hovered
+        end
         style = grid_style(page.styles[packed.style], mark)
-        tag = packed.link == 0 ? 0_u32 : tag_of(page.links[packed.link])
         if sized = page.multi(ref.row, x)
           if sized.origin?
             text = page.cluster(ref.row, x) || packed.rune.unsafe_chr.to_s
@@ -497,6 +511,9 @@ module Tesserula
           elsif mark.cursor_line?
             attr = attr.with_underline(UnderlineStyle::Single)
             ul = cursor
+          end
+          if mark.hovered? && !mark.cursor_line?
+            attr = attr.with_underline(attr.underline_style.single? ? UnderlineStyle::Double : UnderlineStyle::Single)
           end
           theme = @region.surface.theme
           if theme.minimum_contrast > 1.0 && !attr.invisible?

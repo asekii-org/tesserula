@@ -84,7 +84,9 @@ view.on_link { |link| puts link.uri }
 view.link_at(3, 0)
 ```
 
-`Window#serve` opens them in the desktop's program.
+`Window#serve` opens them in the desktop's program. While a handler takes
+links, the link under the pointer is underlined (twice where it already is)
+and the pointer is a hand.
 
 ## Looks
 
