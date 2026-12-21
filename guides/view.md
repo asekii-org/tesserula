@@ -98,6 +98,11 @@ faint over the top right; see [User variables and badge](protocols/user_vars.md)
 The progress a program reports (`report_status`, OSC 7501 or OSC 9;4) shows as a
 line along the top; see [Program status](protocols/program_status.md).
 
+## Remote and root output
+
+Rows output over ssh or with sudo, as programs mark them (OSC 3008), get a
+blue or red tint; see [Contexts](protocols/contexts.md).
+
 ## Looks
 
 The theme has the colors, the cursor and the contrast text keeps:

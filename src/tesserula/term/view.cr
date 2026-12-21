@@ -46,6 +46,9 @@ module Tesserula
         CursorLine
         # Part of the hyperlink under the pointer.
         Hovered
+        # Output from another machine, or with more privileges.
+        Remote
+        Elevated
       end
 
       # The colors of search matches and of what the view writes over the text.
@@ -54,6 +57,9 @@ module Tesserula
       private CURRENT_BACKGROUND = Color.index(208)
       # The height of the progress bar, in rows.
       private PROGRESS_HEIGHT = 0.15
+      # How much of the tint color goes into the background of remote (blue)
+      # and elevated (red) output.
+      private TINT_SHARE = 0.14
 
       getter region : Grid::Region
       getter terminal : Terminal
@@ -407,8 +413,12 @@ module Tesserula
           @link_tags.clear
         end
         cursors = extra_cursors(t)
+        tints = t.tints
+        top = t.view_top
         t.each_view_row do |y, ref|
-          draw_row(canvas, y, ref, row_marks(t, ref, y, cursors)) if full || ref.flags.dirty?
+          next unless full || ref.flags.dirty?
+          tint = tints.reverse_each.find { |(range, _)| range.includes?(top + y) }.try(&.[1])
+          draw_row(canvas, y, ref, row_marks(t, ref, y, cursors, tint))
         end
         return unless status = t.status_screen
         ref = status.ref(0)
@@ -424,11 +434,12 @@ module Tesserula
       end
 
       # The marks of the cells of *ref*, row *y* of the view, nil without any.
-      private def row_marks(t : Terminal, ref : Ref, y : Int32, cursors : Array({Int32, Int32, Mark})) : Slice(Mark)?
+      private def row_marks(t : Terminal, ref : Ref, y : Int32, cursors : Array({Int32, Int32, Mark}),
+                            tint : Context::Kind?) : Slice(Mark)?
         selected = t.selection_span(ref)
         matches = t.search_spans(ref)
-        return unless selected || !matches.empty? || cursors.any? { |cursor| cursor[1] == y }
-        marks = Slice(Mark).new(ref.page.cols, Mark::None)
+        return unless tint || selected || !matches.empty? || cursors.any? { |cursor| cursor[1] == y }
+        marks = Slice(Mark).new(ref.page.cols, tint.nil? ? Mark::None : tint.elevate? ? Mark::Elevated : Mark::Remote)
         last = marks.size - 1
         (selected[0]..Math.min(selected[1], last)).each { |x| marks[x] |= Mark::Selected } if selected
         matches.each do |(from, to, current)|
@@ -549,6 +560,9 @@ module Tesserula
             fg, bg = MATCH_COLOR, mark.current? ? CURRENT_BACKGROUND : MATCH_BACKGROUND
             attr &= ~Attr::Reverse
           end
+          if (mark.remote? || mark.elevated?) && style.bg == Palette::BACKGROUND && !attr.reverse? && !mark.selected?
+            bg = tint(mark.elevated? ? 1 : 4)
+          end
           cursor = @terminal.extra_cursor_color || Color.new(Palette::CURSOR)
           if mark.cursor_block?
             fg = @terminal.extra_cursor_text_color || (attr.reverse? ? fg : bg)
@@ -574,6 +588,15 @@ module Tesserula
             italic: attr.italic?, underline: attr.underline_style, struck: attr.struck?, reverse: attr.reverse?,
             invisible: attr.invisible? || (@blink_off && attr.blink?), underline_color: ul, overline: style.overline))
         end
+      end
+
+      # The background mixed with a share of palette color *index*.
+      private def tint(index : Int32) : Color
+        theme = @region.surface.theme
+        back = rgb(theme.rgba(Color::BACKGROUND, background: true))
+        over = rgb(theme.rgba(Color.index(index)))
+        mix = ->(a : UInt8, b : UInt8) { (a + (b.to_f - a) * TINT_SHARE).round.to_u8 }
+        Color.rgb({mix.call(back[0], over[0]), mix.call(back[1], over[1]), mix.call(back[2], over[2])})
       end
 
       # The foreground of *style*: the color of its first attribute that has

@@ -211,6 +211,30 @@ describe Terminal::View do
     bar.call.should be_empty
   end
 
+  it "tints the background of remote and elevated output" do
+    shown = Shown.new(10, 6)
+    t = shown.term
+    t.write("local\n")
+    t.start_context(:remote, hostname: "far")
+    t.write("far\n")
+    t.start_context(:elevate, user: "root")
+    t.write("root\n")
+    t.end_context
+    t.write("far\n")
+    t.end_context
+    t.write("local")
+    shown.show
+    black = {0_u8, 0_u8, 0_u8}
+    colors = (0..4).map { |y| shown.color(8, y) }
+    colors[0].should eq black
+    colors[4].should eq black
+    colors[1].should_not eq black
+    colors[3].should eq colors[1]
+    colors[2].should_not eq colors[1]
+    colors[2].should_not eq black
+    colors[2][0].should be > colors[2][2]
+  end
+
   it "paints the badge" do
     shown = Shown.new(20, 10)
     lit = -> { (10...20).sum { |x| (0...2).count { |y| (0..4).any? { |i| shown.color(x, y, 0.5, i / 5).sum(&.to_i) > 0 } } } }

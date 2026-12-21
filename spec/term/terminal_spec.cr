@@ -782,6 +782,24 @@ describe Terminal do
   end
 
   describe "the host" do
+    it "tints the rows of remote and elevated contexts, the alternate screen by the contexts there are" do
+      term = Terminal.new(10, 4)
+      term.write("a\n")
+      term.start_context(:remote)
+      term.write("b\n")
+      term.start_context(:command)
+      term.end_context
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX, k} }.should eq [{1, true, Terminal::Context::Kind::Remote}]
+      term.end_context
+      term.tints.map { |(r, k)| {r.begin, r.end} }.should eq [{1, 1}]
+      term.start_context(:elevate)
+      term.set_mode(:alt_screen, true)
+      term.tints.should eq [{0..Int32::MAX, Terminal::Context::Kind::Elevate}]
+      term.set_mode(:alt_screen, false)
+      term.reset
+      term.tints.should be_empty
+    end
+
     it "fills the badge's variables in" do
       term = Terminal.new(12, 3)
       term.set_user_var("branch", "main")
