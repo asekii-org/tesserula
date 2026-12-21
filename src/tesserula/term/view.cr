@@ -69,6 +69,9 @@ module Tesserula
       property? visual_bell = false
       # Returns whether text with SGR 5 blinks, as by default.
       getter? blink = true
+      # Returns how far text fades toward its background while the region has
+      # no focus, from 0.0, not at all as by default, to 1.0.
+      getter dim_inactive = 0.0
 
       # Style ids by the terminal's styles, for the surface's `@styles`
       # generation.
@@ -187,6 +190,13 @@ module Tesserula
         @link_handlers << ->(link : Link) { block.call(link); nil }
       end
 
+      # Sets `#dim_inactive`, clamped to 0.0..1.0.
+      def dim_inactive=(amount : Float64) : Float64
+        @dim_inactive = amount.clamp(0.0, 1.0)
+        redraw
+        @dim_inactive
+      end
+
       # Sets whether text with SGR 5 blinks; off, it shows steadily.
       def blink=(blink : Bool) : Bool
         @blink = blink
@@ -253,8 +263,8 @@ module Tesserula
 
       private def listen : Nil
         hear(Grid::Event::Resize) { fit }
-        hear(Grid::Event::Focus) { @region.surface.invalidate; @stale = true }
-        hear(Grid::Event::Blur) { @region.surface.invalidate; @stale = true }
+        hear(Grid::Event::Focus) { focus_changed }
+        hear(Grid::Event::Blur) { focus_changed }
         hear(Grid::Event::Scroll) { |ev| scroll(ev) }
         hear(Grid::Event::Press) { |ev| press(ev) }
         hear(Grid::Event::Motion) do |ev|
@@ -322,6 +332,11 @@ module Tesserula
         else
           @terminal.resize(@region.width, @region.height)
         end
+        @stale = true
+      end
+
+      private def focus_changed : Nil
+        @dim_inactive > 0 ? redraw : @region.surface.invalidate
         @stale = true
       end
 
@@ -661,18 +676,31 @@ module Tesserula
             attr = attr.with_underline(attr.underline_style.single? ? UnderlineStyle::Double : UnderlineStyle::Single)
           end
           theme = @region.surface.theme
-          if theme.minimum_contrast > 1.0 && !attr.invisible?
+          contrast = theme.minimum_contrast > 1.0
+          dim = @dim_inactive > 0 && !mark.current? && !mark.match? && !@region.focused?
+          if (contrast || dim) && !attr.invisible?
             if attr.reverse?
               fg, bg = bg, fg
               attr &= ~Attr::Reverse
             end
-            fg = Color.rgb(Palette.ensure_contrast(rgb(theme.rgba(fg)), rgb(theme.rgba(bg)), theme.minimum_contrast))
+            back = rgb(theme.rgba(bg))
+            fg = Color.rgb(Palette.ensure_contrast(rgb(theme.rgba(fg)), back, theme.minimum_contrast)) if contrast
+            if dim
+              fg = fade(rgb(theme.rgba(fg)), back)
+              ul = ul.try { |color| fade(rgb(theme.rgba(color)), back) }
+            end
           end
           start_blink if attr.blink? && @blink
           @region.surface.styles.intern(Grid::Style.new(fg, bg, bold: attr.bold?, faint: attr.faint?,
             italic: attr.italic?, underline: attr.underline_style, struck: attr.struck?, reverse: attr.reverse?,
             invisible: attr.invisible? || (@blink_off && attr.blink?), underline_color: ul, overline: style.overline))
         end
+      end
+
+      # *fore* moved `#dim_inactive` of the way to *back*.
+      private def fade(fore : Palette::RGB, back : Palette::RGB) : Color
+        mix = ->(a : UInt8, b : UInt8) { (a + (b.to_f - a) * @dim_inactive).round.to_u8 }
+        Color.rgb({mix.call(fore[0], back[0]), mix.call(fore[1], back[1]), mix.call(fore[2], back[2])})
       end
 
       # The background mixed with a share of palette color *index*.

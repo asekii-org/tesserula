@@ -643,6 +643,20 @@ describe Terminal::View do
     shown.color(2, 0).should eq WHITE
   end
 
+  it "fades text while the region has no focus" do
+    shown = Shown.new(4, 1)
+    shown.term.cursor_visible = false
+    shown.term.write("█")
+    shown.view.dim_inactive = 2.0
+    shown.view.dim_inactive.should eq 1.0
+    shown.view.dim_inactive = 0.5
+    shown.show
+    shown.color(0, 0).should eq({128_u8, 128_u8, 128_u8})
+    shown.surface.focus(shown.surface.root)
+    shown.show
+    shown.color(0, 0).should eq WHITE
+  end
+
   it "gives a dynamic cursor the colors of the text under it" do
     shown = Shown.new(6, 2)
     term = shown.term
