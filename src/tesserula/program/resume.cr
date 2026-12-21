@@ -97,6 +97,16 @@ module Tesserula::Resume
       @records.delete(pid).try { |record| changed(record, Change::Cleared) }
     end
 
+    # Puts back *records* as they were, such as those an earlier image of this
+    # process handed on with its programs; each replaces the record of its
+    # process.
+    def restore(records : Enumerable(Record)) : Nil
+      records.each do |record|
+        @gone.delete(record.pid)
+        @records[record.pid] = record
+      end
+    end
+
     # Returns the records of programs still running. Read them before the
     # terminal's programs are stopped.
     def to_a : Array(Record)

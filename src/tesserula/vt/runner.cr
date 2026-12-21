@@ -90,14 +90,41 @@ module Tesserula::VT
     # environment, as `Program#start` does with `TERM` set to `TERM`.
     #
     # Raises `IO::Error` when a program runs already or it cannot be started.
+    #
+    # The program also gets `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the
+    # emulator's `Emulator::Options#name` and `#version`, and `TERM_FEATURES`.
     def start(argv : Array(String)? = nil, *, dir : String? = nil, env : Hash(String, String)? = nil) : self
+      vars = {"TERM_PROGRAM"         => @emulator.options.name,
+              "TERM_PROGRAM_VERSION" => @emulator.options.version,
+              "TERM_FEATURES"        => @emulator.features}
       if records = @resume
         token = Random::Secure.hex(16)
-        env = (env || {} of String => String).merge({"OSC7577_TOKEN" => token})
+        vars["OSC7577_TOKEN"] = token
         @emulator.resume_token = token
       end
-      @program.start(argv, dir: dir, env: env, term: TERM)
+      env.try { |given| vars.merge!(given) }
+      @program.start(argv, dir: dir, env: vars, term: TERM)
       @resume.try { |records| records.leader = @program.pty.pid }
+      self
+    end
+
+    # Lets the program's line survive `exec`, or no longer without *keep*;
+    # returns its descriptor and pid for `#adopt` in the next image of this
+    # process, nil when no program runs. Hand `Emulator#resume_token` and
+    # `#resume` records on too.
+    def hand_off(keep : Bool = true) : {Int32, Int32?}?
+      @program.hand_off(keep)
+    end
+
+    # Takes over a program an earlier image of this process handed off: its
+    # line's descriptor *fd*, its *pid* and the *token* it signs resume
+    # reports with.
+    #
+    # Raises `IO::Error` when a program runs already.
+    def adopt(fd : Int32, pid : Int32?, *, token : String? = nil) : self
+      @program.adopt(fd, pid)
+      @emulator.resume_token = token if token
+      @resume.try { |records| records.leader = pid }
       self
     end
 

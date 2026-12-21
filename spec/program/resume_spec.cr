@@ -36,6 +36,9 @@ describe Resume::Records do
       records.verdict(record.copy_with(cwd: dir)).reason.should eq Resume::Refusal::ProgramInDir
       records.verdict(record.copy_with(path: "/bin")).reason.should eq Resume::Refusal::ProgramNotFound
       Resume::Record.from_json(record.to_json).should eq record
+      taken = Resume::Records.new(pid)
+      taken.restore([record.copy_with(tried: true)])
+      taken.to_a.should eq [record.copy_with(tried: true)]
 
       records.report(pid, ["../codex"]).should be_false
       records.latest.should be_nil

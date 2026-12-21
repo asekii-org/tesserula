@@ -29,7 +29,9 @@ surface.root.focus
 window.run
 ```
 
-- `start` runs the user's shell without *argv*, with `TERM=xterm-256color`.
+- `start` runs the user's shell without *argv*, with `TERM=xterm-256color`,
+  `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the emulator's `Options#name`
+  and `#version`, and `TERM_FEATURES`.
 - `close` stops the program.
 - tmux in control mode (`tmux -CC`) shows its panes over the view, laid out
   as tmux lays out the window; keys go to the pane with the focus, a click

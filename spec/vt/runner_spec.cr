@@ -111,6 +111,40 @@ describe Tesserula::VT::Runner do
     records.to_a.should be_empty
   end
 
+  it "names the terminal to its program and hands it to another image" do
+    surface = Tesserula::Grid::Surface.new(20, 5)
+    view = Tesserula::Terminal::View.new(surface.root)
+    options = Tesserula::VT::Emulator::Options.new(name: "asekii", version: "9.9")
+    runner = Tesserula::VT::Runner.new(view, options)
+    runner.resume = Tesserula::Resume::Records.new
+    runner.start(["sh", "-c", "echo $TERM_PROGRAM $TERM_PROGRAM_VERSION ${OSC7577_TOKEN:+token} ${TERM_FEATURES:+features}; read a; echo $a"], env: {"TERM_PROGRAM_VERSION" => "given"})
+    pty = runner.program.pty
+    read = ->(want : String) do
+      got = IO::Memory.new
+      buf = Bytes.new(256)
+      deadline = Tesserula.now_ms + 5000
+      until got.to_s.includes?(want)
+        fail "still waiting for #{want.inspect}: #{got}" if Tesserula.now_ms > deadline
+        pty.readable? ? got.write(buf[0, pty.read(buf)]) : sleep(2.milliseconds)
+      end
+      got.to_s
+    end
+    read.call("features").should contain "asekii given token features"
+    token = runner.emulator.resume_token
+    fd, pid = runner.hand_off.not_nil!
+
+    view2 = Tesserula::Terminal::View.new(Tesserula::Grid::Surface.new(20, 5).root)
+    runner2 = Tesserula::VT::Runner.new(view2)
+    records = runner2.resume = Tesserula::Resume::Records.new
+    runner2.adopt(fd, pid, token: token)
+    runner2.emulator.resume_token.should eq token
+    records.leader.should eq pid
+    runner2.program.write("over\r")
+    pty = runner2.program.pty
+    read.call("over\r\n").should contain "over"
+    runner2.close
+  end
+
   it "lets go of its view on close" do
     surface, runner = rig
     sent = [] of String
