@@ -221,7 +221,10 @@ module Tesserula::VT
       return if @emulator.mouse_tracking? && !tracking
       rows = ev.precise? || tracking ? ev.dy : ev.dy * @view.wheel_rows
       col, row, pixel = place(ev)
-      return unless @emulator.mouse_scroll(col, row, ev.dx, rows, ev.mods, pixel)
+      d = ev.detail
+      return unless @emulator.mouse_scroll(col, row, ev.dx, rows, ev.mods, pixel, wheel: !ev.precise?,
+                      source: ScrollSource.new(d.source.value), phase: ScrollPhase.new(d.phase.value),
+                      momentum: d.momentum?, inverted: d.inverted?)
       ev.claim
       ev.stop
     end

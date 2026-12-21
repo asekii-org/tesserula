@@ -87,6 +87,17 @@ describe Tesserula::VT::Runner do
     sent.join.should contain "t=E;OK"
   end
 
+  it "passes the scrolling device and gesture on to detailed reports" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.emulator.feed("\e[?1000h\e[?5523h")
+    detail = Tesserula::Grid::ScrollDetail.new(Tesserula::Grid::ScrollSource::Finger,
+      Tesserula::Grid::ScrollPhase::Began, momentum: true)
+    surface.scroll(1, 1, 0.5, 0.5, 0.0, 0.0, Tesserula::Mods::None, true, false, detail)
+    sent.last.should match /;0;0;2;2;1;1M\z/
+  end
+
   it "hands signed resume reports to its records" do
     _, runner = rig
     records = Tesserula::Resume::Records.new

@@ -57,7 +57,8 @@ surface.root.focus
 ```
 
 - `Text` is typed or composed text, `Input` every key no shortcut took.
-- `Press`, `Release`, `Click`, `Motion` and `Scroll` are the mouse, in cells.
+- `Press`, `Release`, `Click`, `Motion` and `Scroll` are the mouse, in cells;
+  `Scroll#detail` says the device and where a touchpad gesture is.
 - `ev.stop` keeps an event from parent regions.
 
 Shortcuts are actions with keys:

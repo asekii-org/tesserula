@@ -1,4 +1,43 @@
 module Tesserula::Grid
+  # Returns the kind of device scrolling comes from.
+  enum ScrollSource
+    Unknown
+    Wheel
+    # A finger on a touchpad.
+    Finger
+    # A device that scrolls without steps, such as a trackpoint or a knob.
+    Continuous
+    # Sideways clicks of a wheel.
+    WheelTilt
+  end
+
+  # Returns where scrolling is in a gesture; `None` for devices without
+  # gestures, such as wheels.
+  enum ScrollPhase
+    None
+    Began
+    Continued
+    Ended
+    Cancelled
+    # Fingers rest on the touchpad: a gesture may begin.
+    MayBegin
+  end
+
+  # Returns what the windowing system says of scrolling beyond its deltas:
+  # the device (*source*), where it is in a gesture (*phase*), whether it is
+  # *momentum* after the fingers left and whether the deltas are *inverted*
+  # against the device's movement (natural scrolling).
+  struct ScrollDetail
+    getter source : ScrollSource
+    getter phase : ScrollPhase
+    getter? momentum : Bool
+    getter? inverted : Bool
+
+    def initialize(@source : ScrollSource = ScrollSource::Unknown, @phase : ScrollPhase = ScrollPhase::None,
+                   @momentum : Bool = false, @inverted : Bool = false)
+    end
+  end
+
   # Returns something that happened to a region: input, focus or a resize.
   #
   # An event goes to its `#target` first, then to the target's ancestors
@@ -211,10 +250,13 @@ module Tesserula::Grid
       # Returns whether the fingers left the touchpad: the gesture's last
       # event, which moves nothing.
       getter? ended : Bool
+      # Returns the device and the gesture, as far as the windowing system
+      # says; events that only change the phase move nothing.
+      getter detail : ScrollDetail
 
       # :nodoc:
       def initialize(target, col, row, px, py, mods, tag, @dx : Float64, @dy : Float64, @precise : Bool = false,
-                     @ended : Bool = false)
+                     @ended : Bool = false, @detail : ScrollDetail = ScrollDetail.new)
         super(target, col, row, px, py, mods, tag)
       end
     end

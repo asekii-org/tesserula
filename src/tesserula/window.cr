@@ -1059,7 +1059,9 @@ module Tesserula
         # only lets a terminal glide on.
         dx, dy = event.dx, event.dy
         ended = event.phase.ended?
-        return if dx == 0 && dy == 0 && !ended
+        # Events that only change the phase go on for programs that follow
+        # gestures.
+        return if dx == 0 && dy == 0 && (event.phase.none? || event.phase.continued?)
         if event.unit.wheel?
           dx /= 120
           dy /= 120
@@ -1067,8 +1069,10 @@ module Tesserula
           dx *= scale / embed.cell_width
           dy *= scale / embed.cell_height
         end
+        detail = Grid::ScrollDetail.new(Grid::ScrollSource.new(event.source.value),
+          Grid::ScrollPhase.new(event.phase.value), event.momentum?, event.inverted?)
         embed.scroll(x + event.x * scale, y + event.y * scale, dx, dy, mods(event.mods),
-          precise: !event.unit.wheel?, ended: ended)
+          precise: !event.unit.wheel?, ended: ended, detail: detail)
       end
     end
 

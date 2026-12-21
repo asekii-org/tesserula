@@ -281,12 +281,13 @@ module Tesserula::Grid
     end
 
     # Feeds scrolling at *x*, *y* by *dx* columns and *dy* rows: *precise*
-    # for a touchpad's pixels, *ended* for the event that ends its gesture.
+    # for a touchpad's pixels, *ended* for the event that ends its gesture,
+    # *detail* what else the windowing system says of it.
     def scroll(x : Float64, y : Float64, dx : Float64, dy : Float64, mods : Mods = Mods::None, *,
-               precise : Bool = false, ended : Bool = false) : Nil
+               precise : Bool = false, ended : Bool = false, detail : ScrollDetail = ScrollDetail.new) : Nil
       @surface.synchronize do
         col, row, px, py = cell(x, y)
-        @surface.scroll(col, row, px, py, dx, dy, mods, precise, ended)
+        @surface.scroll(col, row, px, py, dx, dy, mods, precise, ended || detail.phase.ended?, detail)
       end
     end
 

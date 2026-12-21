@@ -102,7 +102,7 @@ File.open("session.tvt") { |file| emulator.load(file) }
 - kitty: keyboard, graphics with animation, unicode placeholders, indexed
   colors and reading, notifications (OSC 99), file
   transfer, clipboard, pointer shapes, sized text, multiple cursors, color
-  schemes
+  schemes, detailed mouse events (5523) with the scrolling device and gesture
 - Sixel and iTerm2 images; the glyph protocol
 - Hyperlinks (OSC 8), shell integration (OSC 7, 133, 633), systemd contexts
   (OSC 3008), notifications and progress (OSC 9, 777), clipboard (OSC 52), the
