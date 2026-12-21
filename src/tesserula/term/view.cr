@@ -64,8 +64,8 @@ module Tesserula
 
       getter region : Grid::Region
       getter terminal : Terminal
-      # Returns whether the bell flashes the view, its colors reversed for a
-      # moment.
+      # Returns whether the bell flashes the view for a moment: in
+      # `Colors#visual_bell` when the terminal has one, else in reverse video.
       property? visual_bell = false
 
       # Style ids by the terminal's styles, for the surface's `@styles`
@@ -93,6 +93,9 @@ module Tesserula
       @theme : Grid::Theme? = nil
       @reverse = false
       @flashing = false
+      # The color the view flashes in, nil while it does not or flashes in
+      # reverse video.
+      @bell : Palette::RGB? = nil
       @preedit = ""
       @preedit_cursor = 0
       @link_handlers = [] of Proc(Link, Nil)
@@ -329,11 +332,13 @@ module Tesserula
         return unless @stale || @shifted || t.generation != @generation
         @generation = t.generation
         surface.compact_styles if surface.styles.size > STYLE_LIMIT
-        reverse = t.mode?(Mode::ReverseVideo) != @flashing
-        if surface.styles.generation != @styles_generation || reverse != @reverse
+        bell = t.colors.visual_bell if @flashing
+        reverse = t.mode?(Mode::ReverseVideo) != (@flashing && bell.nil?)
+        if surface.styles.generation != @styles_generation || reverse != @reverse || bell != @bell
           @ids.clear
           @styles_generation = surface.styles.generation
           @reverse = reverse
+          @bell = bell
         end
         canvas = @region.canvas
         top = t.view_top
@@ -554,6 +559,7 @@ module Tesserula
           fg = color(foreground(style))
           bg = color(style.bg)
           ul = style.ul == Palette::UNSET ? nil : color(style.ul)
+          @bell.try { |rgb| bg = Color.rgb(rgb) }
           colors = @terminal.colors
           if mark.selected?
             chosen = {colors.selection_foreground, colors.selection_background}
@@ -815,10 +821,19 @@ module Tesserula
           x = Math.min(x + UnicodeWidth.of(@preedit.byte_slice(0, @preedit_cursor)), t.cols - 1)
           shape = Grid::CursorShape::Bar
         end
-        color, text = {Palette::CURSOR, Palette::REVERSE_CURSOR}.map do |index|
-          t.colors.changed?(index).try { |rgb| Color.rgb(rgb) }
+        colors = t.colors
+        caret, caret_text = {Palette::CURSOR, Palette::REVERSE_CURSOR}.map do |index|
+          colors.changed?(index).try { |rgb| Color.rgb(rgb) }
         end
-        show_cursor(Grid::Cursor.new(x, y, shape, color, text), blink)
+        cx, cy = t.cursor
+        if cy < t.rows && (colors.dynamic?(Palette::CURSOR) || colors.dynamic?(Palette::REVERSE_CURSOR))
+          # A dynamic cursor takes the colors of the text under it.
+          cell = t.cell(cx, cy)
+          ink, paper = cell.attr.reverse? ? {cell.bg, cell.fg} : {cell.fg, cell.bg}
+          caret = color(ink) if colors.dynamic?(Palette::CURSOR)
+          caret_text = color(paper) if colors.dynamic?(Palette::REVERSE_CURSOR)
+        end
+        show_cursor(Grid::Cursor.new(x, y, shape, caret, caret_text), blink)
       end
 
       private def shape(style : CursorStyle) : Grid::CursorShape

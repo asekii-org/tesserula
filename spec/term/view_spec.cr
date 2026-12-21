@@ -595,6 +595,25 @@ describe Terminal::View do
     shown.surface.run_timers(Tesserula.now_ms + 1000)
     shown.show
     shown.color(2, 0).should eq BLACK
+    term.colors.visual_bell = "#00ff00"
+    term.bell
+    shown.show
+    shown.color(2, 0).should eq GREEN
+  end
+
+  it "gives a dynamic cursor the colors of the text under it" do
+    shown = Shown.new(6, 2)
+    term = shown.term
+    term.write(" ", Terminal::Pen.new(fg: "#ff0000", bg: "#0000ff"))
+    term.move_to(0, 0)
+    term.colors.cursor = "#00ff00"
+    shown.surface.focus(shown.surface.root)
+    shown.embed.active = true
+    shown.show
+    shown.color(0, 0).should eq GREEN
+    term.colors.dynamic(Tesserula::Palette::CURSOR)
+    shown.show
+    shown.color(0, 0).should eq RED
   end
 
   describe "selecting" do

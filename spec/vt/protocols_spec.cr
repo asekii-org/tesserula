@@ -79,7 +79,25 @@ describe VT::Emulator do
       t = term
       t.feed("\e]21;foreground=#abcdef\e\\")
       reply(t, "\e]21;foreground=?\e\\").should eq "\e]21;foreground=rgb:ab/cd/ef\e\\"
-      reply(t, "\e]21;nope=?\e\\").should eq "\e]21;nope=#{b64("nope")}\e\\".sub("nope=", "unknown=")
+      reply(t, "\e]21;nope=?;url_color=?\e\\").should eq "\e]21;unknown=bm9wZQ;unknown=dXJsX2NvbG9y\e\\"
+    end
+
+    it "makes colors dynamic with an empty value and resets them without one (OSC 21)" do
+      t = term
+      reply(t, "\e]21;selection_background=?;visual_bell=?\e\\").should eq "\e]21;selection_background=;visual_bell=\e\\"
+      t.feed("\e]21;cursor=red@0.5;visual_bell=#102030;selection_background=#010203\e\\")
+      reply(t, "\e]21;cursor=?;visual_bell=?\e\\").should eq "\e]21;cursor=rgb:ff/00/00;visual_bell=rgb:10/20/30\e\\"
+      t.feed("\e]21;cursor=;selection_background=;foreground=;1=\e\\")
+      reply(t, "\e]21;cursor=?;selection_background=?\e\\").should eq "\e]21;cursor=;selection_background=\e\\"
+      t.colors.dynamic?(Tesserula::Palette::CURSOR).should be_true
+      t.colors.dynamic?(Tesserula::Palette::FOREGROUND).should be_false
+      copy = term
+      copy.feed(t.capture(state: true))
+      copy.colors.dynamic?(Tesserula::Palette::CURSOR).should be_true
+      copy.colors.visual_bell.should eq({0x10_u8, 0x20_u8, 0x30_u8})
+      t.feed("\e]21;cursor;visual_bell\e\\")
+      t.colors.dynamic?(Tesserula::Palette::CURSOR).should be_false
+      t.colors.visual_bell.should be_nil
     end
   end
 

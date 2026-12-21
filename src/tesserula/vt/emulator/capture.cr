@@ -78,9 +78,11 @@ class Tesserula::VT::Emulator
     colors = @terminal.colors
     changed = (0_u32...256_u32).compact_map { |i| colors.changed?(i).try { |rgb| {i.to_s, rgb} } }
     NAMED_COLORS.each { |name, i| colors.changed?(i).try { |rgb| changed << {name, rgb} } }
-    unless changed.empty?
+    dynamic = NAMED_COLORS.select { |_, i| colors.dynamic?(i) }.keys
+    unless changed.empty? && dynamic.empty?
       io << "\e]21"
       changed.each { |(key, rgb)| io << ';' << key << '=' << "rgb:%02x/%02x/%02x" % rgb }
+      dynamic.each { |key| io << ';' << key << '=' }
       io << "\e\\"
     end
     SPECIAL_COLORS.times do |n|

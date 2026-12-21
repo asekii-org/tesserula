@@ -751,7 +751,7 @@ describe Terminal do
       term.colors[Tesserula::Palette::SPECIAL_BOLD] = nil
       term.colors.bold.should be_nil
       term.colors[Tesserula::Palette::POINTER_BACKGROUND].should be_a(Tesserula::Palette::RGB)
-      expect_raises(IndexError) { term.colors[Tesserula::Palette::POINTER_BACKGROUND + 1] }
+      expect_raises(IndexError) { term.colors[Tesserula::Palette::VISUAL_BELL + 1] }
     end
 
     it "reports and restores character sets" do
