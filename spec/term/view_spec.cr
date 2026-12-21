@@ -211,6 +211,38 @@ describe Terminal::View do
     bar.call.should be_empty
   end
 
+  it "labels links, URLs, paths and hashes to open or copy" do
+    hand = Hand.new(40, 5)
+    opened = [] of String
+    hand.view.on_link { |link| opened << link.uri }
+    hand.term.link("https://ex.org/d", &.write("docs"))
+    hand.term.write(" see /etc/hosts\nurl https://example.org/a.\ncommit 1a2b3c4d")
+    hand.draw
+    hand.surface.key(Tesserula::KeyEvent.new(code: 'e'.ord.to_u32, mods: Tesserula::Mods::Control | Tesserula::Mods::Shift))
+    hand.view.hinting?.should be_true
+    hand.view.hints.map { |h| {h.label, h.text, h.x, h.y} }.should eq [
+      {"a", "1a2b3c4d", 7, 2}, {"s", "https://example.org/a", 4, 1}, {"d", "https://ex.org/d", 0, 0},
+      {"f", "/etc/hosts", 9, 0},
+    ]
+    hand.draw
+    canvas = hand.surface.root.canvas
+    canvas.cells[2 * 40 + 7].rune.should eq 'a'.ord
+    hand.type("s")
+    hand.view.hinting?.should be_false
+    opened.should eq ["https://example.org/a"]
+    hand.draw
+    canvas.cells[2 * 40 + 7].rune.should eq '1'.ord
+    hand.view.start_hints
+    hand.type("D")
+    hand.view.start_hints
+    hand.type("xf")
+    hand.copied.should eq ["https://ex.org/d", "/etc/hosts"]
+    hand.view.start_hints
+    hand.key(:escape)
+    hand.view.hinting?.should be_false
+    hand.typed.should be_empty
+  end
+
   it "tints the background of remote and elevated output" do
     shown = Shown.new(10, 6)
     t = shown.term

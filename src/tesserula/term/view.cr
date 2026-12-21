@@ -17,13 +17,14 @@ module Tesserula
     # the mouse in cells, focus and drops. The view itself selects text with the
     # mouse (`#selectable?`), scrolls the history with the wheel, opens
     # hyperlinks (`#on_link`), puts `Terminal#copy`'s text on the clipboard and
-    # sets the mouse pointer. While its search prompt or copy mode is open, keys
+    # sets the mouse pointer. While its search prompt, copy mode or hints are open, keys
     # and text go there and to no other handler. A terminal shows in one view at
     # a time.
     #
     # The region gets the actions `terminal.copy`, `terminal.paste`,
-    # `terminal.select_all`, `terminal.search` and `terminal.copy_mode`, on the
-    # keys of `ACTIONS` where the surface has no binding for them.
+    # `terminal.select_all`, `terminal.search`, `terminal.copy_mode` and
+    # `terminal.hints`, on the keys of `ACTIONS` where the surface has no
+    # binding for them.
     class View
       # Styles a surface may hold before the view has it drop unused ones.
       private STYLE_LIMIT = 32768
@@ -164,6 +165,7 @@ module Tesserula
       def close : Nil
         return if @closed
         stop_copy_mode if copying?
+        stop_hints if hinting?
         close_search if searching?
         @prompt.try(&.remove)
         ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
@@ -222,19 +224,26 @@ module Tesserula
 
       # Whether keys and text are for the search prompt or copy mode.
       private def capturing? : Bool
-        searching? || copying?
+        searching? || copying? || hinting?
       end
 
       private def captured_key(ev : Grid::Event::Input) : Nil
         ev.claim
         return if ev.key.action.release?
-        ev.stop if searching? ? search_key(ev.key) : copy_key(ev.key)
+        handled = if hinting?
+                    hint_key(ev.key)
+                  else
+                    searching? ? search_key(ev.key) : copy_key(ev.key)
+                  end
+        ev.stop if handled
       end
 
       private def captured_text(ev : Grid::Event, text : String, pasted : Bool = false) : Nil
         ev.claim
         ev.stop
-        if searching?
+        if hinting?
+          hint_text(text) unless pasted
+        elsif searching?
           type_query(text)
         elsif !pasted
           copy_text(text)
@@ -341,6 +350,7 @@ module Tesserula
         canvas.shifts.concat(shifts(t))
         draw_preedit(canvas, t)
         draw_copy_label(canvas) if copying?
+        draw_hints(canvas) if hinting?
         place_cursor(t)
         surface.invalidate
       end
@@ -846,3 +856,4 @@ require "./view/scrolling"
 require "./view/selection"
 require "./view/search"
 require "./view/copy_mode"
+require "./view/hints"
