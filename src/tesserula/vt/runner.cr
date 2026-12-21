@@ -48,6 +48,8 @@ module Tesserula::VT
     # program offering drags began at (nil: none, or the gesture began).
     @drop : Grid::DropOffer?
     @drag_from : {Int32, Int32}?
+    # The action the target of a drag out chose last.
+    @drag_chosen = DragAction::None
     @on_theme : Proc(Grid::Theme, Nil)?
     @closed = false
 
@@ -282,6 +284,7 @@ module Tesserula::VT
         @drop.try(&.finish(grid_action(ev.action)))
         @drop = nil
       in DragStart
+        @drag_chosen = DragAction::None
         ok = surface.offer_drag(ev.mimes, grid_action(ev.actions)) { |u| drag_update(u) }
         @emulator.drag_started(ok)
       end
@@ -290,10 +293,15 @@ module Tesserula::VT
     # Passes what happens to the program's drag on to it.
     private def drag_update(u : Grid::DragUpdate) : Nil
       case u.status
-      in .target?    then @emulator.drag_target(u.mime)
-      in .action?    then @emulator.drag_action(vt_action(u.action))
-      in .dropped?   then @emulator.drag_dropped
-      in .finished?  then @emulator.drag_finished(false)
+      in .target? then @emulator.drag_target(u.mime)
+      in .action?
+        @drag_chosen = vt_action(u.action)
+        @emulator.drag_action(@drag_chosen)
+      in .dropped? then @emulator.drag_dropped
+      in .finished?
+        # Wayland's dnd_finished: the target took the data with the action
+        # negotiated last.
+        @emulator.drag_finished(false, @drag_chosen)
       in .cancelled? then @emulator.drag_finished(true)
       in .request?
         return unless req = u.request

@@ -57,6 +57,11 @@ String.new(emulator.take_output) # => "\e[2;1R"
 - What a program wants that is not the terminal's goes to callbacks of the
   emulator: `on_drag`, `on_tmux`, `on_activation`, `on_resume`,
   `on_signal_key`.
+- A drag from a program on another machine (OSC 72 with a different machine
+  id) asks it for the files of its URI list and hands the target copies in a
+  temporary directory, kept until the next such drag. `drag_finished` passes
+  on the action the target confirmed, which programs need before deleting
+  what they moved.
 
 ## Captures
 

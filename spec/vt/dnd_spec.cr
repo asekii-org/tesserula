@@ -29,8 +29,8 @@ end
 describe "drag and drop (OSC 72)" do
   it "answers queries and echoes the id" do
     t = term
-    reply(t, osc("t=q")).should eq osc("t=q;")
-    reply(t, osc("t=q:i=5")).should eq osc("t=q:i=5;")
+    reply(t, osc("t=q")).should eq osc("t=q;T=1")
+    reply(t, osc("t=q:i=5")).should eq osc("t=q:i=5;T=1")
   end
 
   it "tells only programs that take drops about drags" do
@@ -148,6 +148,107 @@ describe "drag and drop (OSC 72)" do
 
     t.drag_finished(false)
     sent(t).should eq osc("t=e:x=4:y=0")
+  end
+
+  it "tells the program the action the target confirmed" do
+    {
+      {false, Action::Move, ":o=2"}, {false, Action::Copy, ":o=1"},
+      {false, Action::None, ":o=0"}, {true, Action::Move, ""},
+    }.each do |(cancelled, performed, o)|
+      t = term
+      t.feed(osc("t=o:x=1"))
+      t.drag_gesture(0, 0, 0, 0)
+      t.feed(osc("t=o:o=3;text/plain"))
+      t.feed(osc("t=P:x=-1"))
+      t.drag_started(true)
+      t.take_output
+      t.drag_finished(cancelled, performed)
+      sent(t).should eq osc("t=e:x=4:y=#{cancelled ? 1 : 0}#{o}")
+    end
+  end
+
+  describe "from another machine (t=k)" do
+    b64 = ->(s : String) { Base64.strict_encode(s) }
+
+    # A drag of *list* by a program on another machine, started.
+    start = ->(list : String) do
+      t = term
+      t.feed(osc("t=o:x=1;1:0123"))
+      t.drag_gesture(0, 0, 0, 0)
+      t.feed(osc("t=o:o=1;text/uri-list"))
+      t.feed(osc("t=p:x=0;#{b64.call(list)}"))
+      t.feed(osc("t=P:x=-1"))
+      t.drag_started(true)
+      t.take_output
+      t
+    end
+
+    it "copies the files, symlinks and directories and names the copies" do
+      t = start.call("file:///far/a.txt\r\nfile:///far/d/\r\nhttps://x.org/\r\n")
+      got = [] of Bytes?
+      t.emulator.drag_request("text/uri-list") { |b| got << b }
+      sent(t).should eq osc("t=k:x=1") + osc("t=k:x=2")
+      got.should be_empty
+      t.feed(osc("t=k:x=1:m=1;#{b64.call("hel")}"))
+      t.feed(osc("t=k:x=1:m=1;#{b64.call("lo")}"))
+      t.feed(osc("t=k:x=1:m=0"))
+      t.feed(osc("t=k:x=2:X=7;#{b64.call("f\0link\0sub")}"))
+      t.feed(osc("t=k:x=2:Y=7:y=1;#{b64.call("in d")}"))
+      t.feed(osc("t=k:x=2:Y=7:y=2:X=1:T=1;#{b64.call("f")}"))
+      t.feed(osc("t=k:x=2:Y=7:y=3:X=9;"))
+      got.size.should eq 1
+      lines = String.new(got[0].not_nil!).split("\r\n", remove_empty: true)
+      lines.size.should eq 3
+      lines[2].should eq "https://x.org/"
+      a = URI.decode(URI.parse(lines[0]).path)
+      d = URI.decode(URI.parse(lines[1]).path)
+      lines[1].ends_with?('/').should be_true
+      File.basename(a).should eq "a.txt"
+      File.read(a).should eq "hello"
+      File.read(File.join(d, "f")).should eq "in d"
+      File.readlink(File.join(d, "link")).should eq "f"
+      Dir.exists?(File.join(d, "sub")).should be_true
+      FileUtils.rm_rf(File.dirname(File.dirname(a)))
+    end
+
+    it "asks nothing of a program on this machine" do
+      t = term
+      t.feed(osc("t=o:x=1"))
+      t.drag_gesture(0, 0, 0, 0)
+      t.feed(osc("t=o:o=1;text/uri-list"))
+      t.feed(osc("t=p:x=0;#{b64.call("file:///here/a\r\n")}"))
+      t.feed(osc("t=P:x=-1"))
+      t.drag_started(true)
+      t.take_output
+      got = [] of Bytes?
+      t.emulator.drag_request("text/uri-list") { |b| got << b }
+      sent(t).should eq ""
+      String.new(got[0].not_nil!).should eq "file:///here/a\r\n"
+    end
+
+    it "refuses names leaving their directory and entries sent twice" do
+      {
+        osc("t=k:x=1:X=7;#{b64.call("../evil")}"),
+        osc("t=k:x=1:X=7;#{b64.call("a\0b")}") + osc("t=k:x=1:Y=7:y=1:X=1;#{b64.call("/tmp/x")}") +
+          osc("t=k:x=1:Y=7:y=1;#{b64.call("x")}"),
+      }.each do |bad|
+        t = start.call("file:///far/a\r\n")
+        got = [] of Bytes?
+        t.emulator.drag_request("text/uri-list") { |b| got << b }
+        t.take_output
+        t.feed(bad)
+        sent(t).should eq osc("t=E;EINVAL")
+        got.should eq [nil]
+      end
+    end
+
+    it "aborts when the program reports an error" do
+      t = start.call("file:///far/a\r\n")
+      got = [] of Bytes?
+      t.emulator.drag_request("text/uri-list") { |b| got << b }
+      t.feed(osc("t=E;EIO"))
+      got.should eq [nil]
+    end
   end
 
   it "refuses offers outside a gesture and data before the start" do
