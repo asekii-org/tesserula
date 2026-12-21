@@ -52,6 +52,8 @@ module Tesserula
       private MATCH_COLOR        = Color.index(0)
       private MATCH_BACKGROUND   = Color.index(11)
       private CURRENT_BACKGROUND = Color.index(208)
+      # The height of the progress bar, in rows.
+      private PROGRESS_HEIGHT = 0.15
 
       getter region : Grid::Region
       getter terminal : Terminal
@@ -70,6 +72,8 @@ module Tesserula
       @hovered : Link? = nil
       # The badge as drawn last, a block of the canvas.
       @badge : Grid::BigText? = nil
+      # One pixel of each color of the progress bar.
+      @bar_images = {} of UInt32 => Grid::Image
       # Images as the grid takes them, with the version they show.
       @pictures = {} of Placement => {UInt64, Grid::Image}
       @slices = {} of {InlineImage, Int32, Int32, Int32} => {UInt64, Grid::Image}
@@ -264,6 +268,7 @@ module Tesserula
           known = @region.surface.clipboard_types(primary: !event.target.clipboard?) { |list| types.call(list) }
           types.call([] of String) unless known
         when Event::PointerChanged then @region.pointer = event.shape || PointerShape::Text
+        when Event::StatusChanged  then redraw if event.id.empty?
         when Event::Badge, Event::UserVar, Event::WorkingDirectory
           redraw if event.is_a?(Event::Badge) || !@terminal.badge.empty?
         when Event::Bell then flash if visual_bell?
@@ -325,6 +330,7 @@ module Tesserula
         draw_rows(canvas, t, full)
         draw_badge(canvas, t)
         draw_images(canvas, t)
+        draw_progress(canvas, t)
         canvas.shifts.clear
         canvas.shifts.concat(shifts(t))
         draw_preedit(canvas, t)
@@ -348,6 +354,24 @@ module Tesserula
           Grid::Align::Start)
         canvas.blocks << badge
         @badge = badge
+      end
+
+      # Draws the progress the program reports for the terminal (its status
+      # with id `""`) as a line along the top: blue while `Working`, yellow
+      # while `Blocked`, across the share done; red across all on `Error`.
+      private def draw_progress(canvas : Grid::Canvas, t : Terminal) : Nil
+        status = t.statuses.find(&.id.empty?) || return
+        share, color = case status.state
+                       when .error?   then {1.0, 1}
+                       when .working? then {(status.progress || return) / 100, 4}
+                       when .blocked? then {(status.progress || return) / 100, 3}
+                       else                return
+                       end
+        return if share <= 0 || canvas.rows == 0
+        rgba = @region.surface.theme.rgba(Color.index(color))
+        image = @bar_images[rgba] ||= Grid::Image.new(1, 1, Bytes[rgba & 0xff, (rgba >> 8) & 0xff, (rgba >> 16) & 0xff, 255])
+        show(canvas, image, {0.0, 0.0, canvas.cols * share, PROGRESS_HEIGHT}, 1, Grid::Fit::Stretch,
+          Render::ImageLayer::AboveText)
       end
 
       private def measure(surface : Grid::Surface) : Nil

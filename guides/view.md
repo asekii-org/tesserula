@@ -93,6 +93,11 @@ and the pointer is a hand.
 `term.badge = "\\(user.branch)"` shows the badge, its variables filled in,
 faint over the top right; see [User variables and badge](protocols/user_vars.md).
 
+## Progress
+
+The progress a program reports (`report_status`, OSC 7501 or OSC 9;4) shows as a
+line along the top; see [Program status](protocols/program_status.md).
+
 ## Looks
 
 The theme has the colors, the cursor and the contrast text keeps:

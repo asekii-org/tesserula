@@ -195,6 +195,42 @@ describe Terminal::View do
     badge.call.should be_nil
   end
 
+  it "draws the reported progress along the top" do
+    surface = Grid::Surface.new(20, 4)
+    view = Terminal::View.new(surface.root)
+    bar = -> { surface.root.canvas.pictures.map { |p| {p.cols, p.area[2]} } }
+    view.terminal.report_status(:working, progress: 40)
+    frame(surface)
+    bar.call.should eq [{8, 8.0}]
+    view.terminal.report_status(:working, id: "sub", progress: 90)
+    view.terminal.report_status(:error)
+    frame(surface)
+    bar.call.should eq [{20, 20.0}]
+    view.terminal.report_status(:done)
+    frame(surface)
+    bar.call.should be_empty
+  end
+
+  it "paints the badge" do
+    shown = Shown.new(20, 10)
+    lit = -> { (10...20).sum { |x| (0...2).count { |y| (0..4).any? { |i| shown.color(x, y, 0.5, i / 5).sum(&.to_i) > 0 } } } }
+    shown.show
+    lit.call.should eq 0
+    shown.term.badge = "MMMM"
+    shown.show
+    lit.call.should be > 4
+  end
+
+  it "paints the progress bar over the top of the first row" do
+    shown = Shown.new(10, 2)
+    shown.term.report_status(:working, progress: 50)
+    shown.show
+    blue = shown.surface.theme.rgba(Tesserula::Color.index(4))
+    shown.color(1, 0, dy: 0.05).should eq({(blue & 0xff).to_u8, ((blue >> 8) & 0xff).to_u8, ((blue >> 16) & 0xff).to_u8})
+    shown.color(1, 0).should eq({0, 0, 0})
+    shown.color(7, 0, dy: 0.05).should eq({0, 0, 0})
+  end
+
   it "underlines the hyperlink under the pointer while links open" do
     surface = Grid::Surface.new(10, 2)
     view = Terminal::View.new(surface.root)
