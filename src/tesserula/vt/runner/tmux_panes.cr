@@ -12,6 +12,9 @@ module Tesserula::VT
     # The views of the panes shown, by pane id.
     @views = {} of Int32 => Terminal::View
     @closed = false
+    # What `#update` last showed: the window, its layout, whether zoomed, its
+    # active pane and the panes known.
+    @shown : {Int32, Tmux::Layout?, Bool, Int32?, Int32}? = nil
 
     protected def initialize(@host : Terminal::View, @session : Tmux::Session)
       @region = @host.region.add("#{@host.region.name}.tmux") do |width, height|
@@ -33,8 +36,12 @@ module Tesserula::VT
     # Shows the panes of the window tmux shows as tmux now lays them out.
     protected def update : Nil
       return if @closed
-      had_focus = focused?
       window = @session.window
+      shown = window.try { |w| {w.id, w.layout, w.zoomed?, w.active_pane, @session.panes.size} }
+      return if shown == @shown
+      active_changed = shown.try(&.[3]) != @shown.try(&.[3])
+      @shown = shown
+      had_focus = focused?
       cells = {} of Int32 => {Int32, Int32, Int32, Int32}
       if window && (layout = window.layout)
         if window.zoomed? && (id = window.active_pane)
@@ -58,7 +65,7 @@ module Tesserula::VT
         end
       end
       @region.redraw
-      focus if had_focus
+      focus if had_focus && (active_changed || !focused?)
     end
 
     # Gives the focus to the pane with the focus in tmux.

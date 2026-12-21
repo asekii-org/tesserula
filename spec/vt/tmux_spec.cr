@@ -74,19 +74,6 @@ describe "tmux control mode" do
     String.new(t.take_output).should eq "send-keys -H -t %3 61 0d\n"
   end
 
-  it "parses the JSON layouts of tmux 3.8" do
-    text = %({"V":2,"L":{"t":"h","w":125,"h":35,"x":0,"y":0,"c":[{"t":"p","w":63,"h":35,"x":0,"y":0,"l":0,"i":0,"I":"%0"},) +
-           %({"t":"v","w":61,"h":35,"x":64,"y":0,"c":[{"t":"p","w":61,"h":17,"x":64,"y":0,"I":"%1"},) +
-           %({"t":"p","w":61,"h":17,"x":64,"y":18,"a":true,"I":"%2"}]}]}})
-    layout = VT::Tmux::Layout.parse?(text).not_nil!
-    layout.horizontal?.should be_true
-    layout.panes.should eq [0, 1, 2]
-    layout.children[1].horizontal?.should be_false
-    layout.children[1].children[1].y.should eq 18
-    VT::Tmux::Layout.parse?(%({"V":2,"L":{"t":"p"}})).should be_nil
-    VT::Tmux::Layout.parse?("{not json").should be_nil
-  end
-
   it "parses and checks layouts" do
     l = VT::Tmux::Layout.parse?(layout("80x24,0,0{40x24,0,0,1,39x24,41,0,2}")).not_nil!
     l.panes.should eq [1, 2]

@@ -1,5 +1,3 @@
-require "json"
-
 module Tesserula::VT::Tmux
   # The layout of a tmux window (`#{window_layout}`): a pane, or cells
   # side by side (`#horizontal?`) or stacked, each with its size and
@@ -19,40 +17,14 @@ module Tesserula::VT::Tmux
     def initialize(@width, @height, @x, @y, @pane = nil, @children = [] of Layout, @horizontal = false)
     end
 
-    # Returns the layout *text* describes, checksum first, or as the JSON
-    # of tmux 3.8 and later; nil when it is not valid or the checksum does
-    # not match.
+    # Returns the layout *text* describes, checksum first; nil when it is
+    # not valid or the checksum does not match.
     def self.parse?(text : String) : Layout?
-      return json?(text) if text.starts_with?('{')
       sum, comma, body = text.partition(',')
       return unless comma == "," && sum.size == 4 && sum.to_u16?(16) == checksum(body)
       reader = Reader.new(body)
       layout = reader.cell
       layout if layout && reader.done?
-    end
-
-    # Reads `{"V":2,"L":cell}`, a cell being `{"t":"p","w":W,"h":H,"x":X,
-    # "y":Y,"I":"%ID"}`, or with `"t"` `"h"` (side by side) or `"v"`
-    # (stacked) and the cells in `"c"`.
-    private def self.json?(text : String) : Layout?
-      root = JSON.parse(text)
-      json_cell?(root["L"]?)
-    rescue JSON::ParseException
-    end
-
-    private def self.json_cell?(any : JSON::Any?) : Layout?
-      return unless any && (cell = any.as_h?)
-      w, h, x, y = {"w", "h", "x", "y"}.map { |k| cell[k]?.try(&.as_i?) || return }
-      case cell["t"]?.try(&.as_s?)
-      when "p"
-        id = cell["I"]?.try(&.as_s?).try(&.lchop('%').to_i?) || return
-        Layout.new(w, h, x, y, id)
-      when "h", "v"
-        children = cell["c"]?.try(&.as_a?) || return
-        cells = [] of Layout
-        children.each { |c| cells << (json_cell?(c) || return) }
-        Layout.new(w, h, x, y, nil, cells, cell["t"] == "h")
-      end
     end
 
     # The tmux checksum of *text*.

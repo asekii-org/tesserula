@@ -143,9 +143,43 @@ describe Tesserula::VT::Runner do
       sent.clear
       surface.text("x")
       sent.join.should eq "send-keys -H -t %2 78\n"
+      e.feed("%output %1 more\n")
+      right.region.focused?.should be_true
       e.feed("%exit\n\e\\")
       runner.tmux_panes.should be_nil
       surface.root.focused?.should be_true
+    end
+
+    it "keeps keys the panes refuse off tmux's control channel" do
+      surface, runner = rig
+      sent = [] of String
+      runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+      e = runner.emulator
+      e.feed("\e[>10u")
+      e.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n%begin 2 2 1\n%end 2 2 1\n")
+      body = "20x5,0,0,1"
+      sum = Tesserula::VT::Tmux::Layout.checksum(body).to_s(16).rjust(4, '0')
+      e.feed("%begin 3 3 1\n@1 1 0 #{sum},#{body} sh\n%end 3 3 1\n")
+      e.feed("%begin 9 9 1\n%end 9 9 1\n" * 8)
+      runner.tmux_panes.not_nil!.view?(1).not_nil!.region.focused?.should be_true
+      sent.clear
+      surface.key(Tesserula::KeyEvent.new(code: 'v'.ord.to_u32, action: Tesserula::KeyAction::Release))
+      sent.should be_empty
+    end
+
+    it "shows tmux again after it ended" do
+      surface, runner = rig
+      e = runner.emulator
+      body = "20x5,0,0,1"
+      sum = Tesserula::VT::Tmux::Layout.checksum(body).to_s(16).rjust(4, '0')
+      2.times do
+        e.feed("\eP1000p%begin 1 1 0\n%end 1 1 0\n%begin 2 2 1\n%end 2 2 1\n")
+        e.feed("%begin 3 3 1\n@1 1 0 #{sum},#{body} sh\n%end 3 3 1\n")
+        e.feed("%begin 9 9 1\n%end 9 9 1\n" * 8)
+        runner.tmux_panes.not_nil!.shown.should eq [1]
+        e.feed("%exit\n\e\\")
+        runner.tmux_panes.should be_nil
+      end
     end
   end
 end

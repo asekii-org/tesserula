@@ -128,15 +128,17 @@ module Tesserula::VT
     private def listen : Nil
       hear(Grid::Event::Input) { |ev| typed(ev) }
       hear(Grid::Event::Text) do |ev|
+        next if @tmux_panes
         @emulator.text(ev.text)
         ev.stop
       end
       hear(Grid::Event::Paste) do |ev|
+        next if @tmux_panes
         @emulator.paste(ev.text)
         ev.stop
       end
-      hear(Grid::Event::Focus) { @emulator.focused = true }
-      hear(Grid::Event::Blur) { @emulator.focused = false }
+      hear(Grid::Event::Focus) { @emulator.focused = true unless @tmux_panes }
+      hear(Grid::Event::Blur) { @emulator.focused = false unless @tmux_panes }
       hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
       hear(Grid::Event::Release, first: true) { |ev| released(ev) }
       hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
@@ -153,7 +155,10 @@ module Tesserula::VT
       @view.region.on(T, first: first) { |ev| block.call(ev) unless @closed }
     end
 
+    # While tmux shows panes, what the program reads is tmux's control
+    # channel: input goes to the panes alone.
     private def typed(ev : Grid::Event::Input) : Nil
+      return if @tmux_panes
       return unless @emulator.key(ev.key)
       ev.stop
       @view.terminal.scroll_to_bottom unless ev.key.action.release?
@@ -161,7 +166,7 @@ module Tesserula::VT
 
     # Whether the mouse with *mods* goes to the program rather than the view.
     private def reports?(mods : Mods) : Bool
-      @emulator.mouse_tracking? && !@view.copying? && !@view.searching? &&
+      @tmux_panes.nil? && @emulator.mouse_tracking? && !@view.copying? && !@view.searching? &&
         (@emulator.shift_to_program? || !mods.shift?)
     end
 
