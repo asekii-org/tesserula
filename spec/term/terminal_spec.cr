@@ -63,6 +63,19 @@ describe Terminal do
       term.text.should eq "abcdef"
     end
 
+    it "returns the text of a range in #text" do
+      term = Terminal.new(4, 3)
+      term.write("0\nabcdef\ngh")
+      rows(term).should eq ["abcd", "ef", "gh"]
+      term.text({1, 0}, {0, 1}).should eq "bcde"
+      term.text({0, 1}, {1, 0}).should eq "bcde"
+      term.text({2, 1}, {1, 2}).should eq "\ngh"
+      term.text({0, -1}, {9, 0}).should eq "0\nabcd"
+      term.text({2, 0}, {2, 0}).should eq "c"
+      expect_raises(IndexError) { term.text({0, -2}, {0, 0}) }
+      expect_raises(IndexError) { term.text({0, 0}, {0, 3}) }
+    end
+
     it "writes with a pen and puts the old one back" do
       term = Terminal.new(10, 1)
       term.write("x", Terminal::Pen.new(fg: 1, bg: "#102030", bold: true, underline: :curly, underline_color: 4, overline: true))

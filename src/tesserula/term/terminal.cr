@@ -129,6 +129,30 @@ module Tesserula
       text_between(list, from, 0, to, cols - 1).rstrip('\n')
     end
 
+    # Returns the text from cell *from* to cell *to*, both included, in either
+    # order: rows joined by newlines, wrapped rows joined into their lines and
+    # trailing blanks dropped. Negative rows are history. Raises `IndexError`
+    # outside the history and the screen.
+    #
+    # ```
+    # term.write("hello world\nbye")
+    # term.text({6, 0}, {1, 1}) # => "world\nby"
+    # ```
+    def text(from : {Int32, Int32}, to : {Int32, Int32}) : String
+      list = main.list
+      i0, i1 = text_row(list, from[1]), text_row(list, to[1])
+      c0, c1 = from[0].clamp(0, cols - 1), to[0].clamp(0, cols - 1)
+      i0, c0, i1, c1 = i1, c1, i0, c0 if {i1, c1} < {i0, c0}
+      text_between(list, list.at(i0), c0, list.at(i1), c1)
+    end
+
+    # The index in *list* of row *y*: negative rows are history.
+    private def text_row(list : PageList, y : Int32) : Int32
+      i = list.active_top + y
+      raise IndexError.new unless y < rows && i >= list.first_shown
+      i
+    end
+
     # Returns the rows of history kept above the screen.
     def history_size : Int32
       shown_screen.list.history
