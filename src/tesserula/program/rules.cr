@@ -22,6 +22,8 @@ module Tesserula::Resume
     DirNotAllowed
     # The program's launch command line could not be read.
     LaunchUnreadable
+    # The host has not loaded its rules yet; tesserula never gives it.
+    ConfigIncomplete
     # The record was already tried once.
     AlreadyTried
     # The terminal runs as root.
