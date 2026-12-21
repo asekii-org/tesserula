@@ -111,25 +111,68 @@ module Tesserula
       @on_theme : Proc(Grid::Theme, Nil)?
       @on_event : Proc(AnyEvent, Nil)?
       @resize_handler : Proc(Int32, Int32, Nil)?
+      @region_handlers = [] of Proc(Grid::Region, Nil)
 
       # Shows *terminal* in *region* and gives it the region's size.
       def initialize(@region : Grid::Region, @terminal : Terminal = Terminal.new)
         raise ArgumentError.new("the region already shows a terminal") if @region.own_action?("terminal.copy")
+        surface = @region.surface
+        @terminal.notify = -> { surface.invalidate }
+        @before_frame = surface.before_frame { draw }
+        @on_theme = surface.on_theme { redraw }
+        @on_event = @terminal.on_event { |event| heard(event) }
+        hook
+        sync_theme(surface.theme)
+        fit
+      end
+
+      # Moves the view to *region*, of the same surface; the old region keeps
+      # what it shows. Search, copy mode and hints end.
+      #
+      # Raises `ArgumentError` when *region* belongs to another surface or
+      # shows a terminal already.
+      def region=(region : Grid::Region) : Grid::Region
+        return region if region.same?(@region)
+        raise ArgumentError.new("the region belongs to another surface") unless region.surface.same?(@region.surface)
+        raise ArgumentError.new("the region already shows a terminal") if region.own_action?("terminal.copy")
+        unhook
+        @region = region
+        hook
+        @region_handlers.each &.call(region)
+        fit
+        redraw
+        region
+      end
+
+      # Calls *block* with the region the view moved to (`#region=`).
+      def on_region(&block : Grid::Region ->) : Nil
+        @region_handlers << ->(region : Grid::Region) { block.call(region); nil }
+      end
+
+      # Readies the region to show the terminal.
+      private def hook : Nil
         @region.focusable = true
         @region.idle_cursor = true
         @region.glyphs = @terminal.glyphs
         @region.pointer = @terminal.pointer_shape || PointerShape::Text
         @region.input_method = @terminal.input_method?
         show_pointer_colors
-        surface = @region.surface
-        @terminal.notify = -> { surface.invalidate }
-        @before_frame = surface.before_frame { draw }
-        @on_theme = surface.on_theme { redraw }
-        @on_event = @terminal.on_event { |event| heard(event) }
         add_actions
         listen
-        sync_theme(surface.theme)
-        fit
+      end
+
+      # Takes what the view added off the region.
+      private def unhook : Nil
+        stop_copy_mode if copying?
+        stop_hints if hinting?
+        close_search if searching?
+        @prompt.try(&.remove)
+        @prompt = nil
+        ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
+        @region.cursor = nil
+        @region.glyphs = nil
+        @region.pointer_colors = nil
+        @region.idle_cursor = false
       end
 
       # Calls *block* with the hyperlink the user clicks with the left button.
@@ -178,11 +221,7 @@ module Tesserula
       # terminal can then go into another view.
       def close : Nil
         return if @closed
-        stop_copy_mode if copying?
-        stop_hints if hinting?
-        close_search if searching?
-        @prompt.try(&.remove)
-        ACTIONS.each { |action| @region.remove_action("terminal.#{action[0]}") }
+        unhook
         @closed = true
         surface = @region.surface
         @before_frame.try { |block| surface.off_before_frame(block) }
@@ -190,9 +229,6 @@ module Tesserula
         @on_event.try { |block| @terminal.off(block) }
         @terminal.notify = nil
         {@blink_timer, @cursor_timer, @animation_timer, @flash_timer, @edge_timer, @glide}.each &.try(&.cancel)
-        @region.cursor = nil
-        @region.glyphs = nil
-        @region.pointer_colors = nil
       end
 
       def closed? : Bool
@@ -233,7 +269,8 @@ module Tesserula
       end
 
       private def hear(type : T.class, &block : T ->) : Nil forall T
-        @region.on(T, first: true) { |ev| block.call(ev) unless @closed }
+        region = @region
+        @region.on(T, first: true) { |ev| block.call(ev) unless @closed || !region.same?(@region) }
       end
 
       # Whether keys and text are for the search prompt or copy mode.

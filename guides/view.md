@@ -152,3 +152,7 @@ terminal that mirrors one of another size; the region shows as much as fits:
 ```crystal
 view.on_resize { |cols, rows| tell_the_other_side(cols, rows) }
 ```
+
+`view.region = other` moves the view to another region of the surface, such as
+one a rebuilt layout made; `on_region` tells, and `VT::Runner` follows by
+itself.

@@ -168,6 +168,29 @@ describe Tesserula::VT::Runner do
     input.size.should eq 1
   end
 
+  it "follows its view to another region" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    a = surface.root.add("a") { |w, h| {0, 0, w, h // 2} }
+    b = surface.root.add("b") { |w, h| {0, h // 2, w, h - h // 2} }
+    view = Tesserula::Terminal::View.new(a)
+    runner = Tesserula::VT::Runner.new(view)
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    expect_raises(ArgumentError) { view.region = Tesserula::Grid::Surface.new(5, 5).root }
+    moves = [] of String
+    view.on_region { |region| moves << region.name }
+    view.region = b
+    moves.should eq ["b"]
+    a.own_action?("terminal.copy").should be_nil
+    b.own_action?("terminal.copy").should_not be_nil
+    surface.focus(a)
+    surface.pasted("old")
+    surface.focus(b)
+    surface.pasted("new")
+    sent.should eq ["new"]
+    view.terminal.size.should eq({20, 3})
+  end
+
   it "lets go of its view on close" do
     surface, runner = rig
     sent = [] of String

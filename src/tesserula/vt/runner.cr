@@ -64,6 +64,7 @@ module Tesserula::VT
       @emulator = Emulator.new(@view.terminal, options)
       @program = Program.new(@view)
       @emulator.on_output { |bytes| answer(bytes) }
+      @view.on_region { follow_view }
       @emulator.on_signal_key { |byte| @program.pty.signal_for_key(byte) }
       @emulator.on_drag { |ev| dragged(ev) }
       @emulator.on_activation { |id| activate(id) }
@@ -89,6 +90,7 @@ module Tesserula::VT
         end_tmux
       end
       listen
+      @on_theme = surface.on_theme { surface.after_frame { @emulator.color_scheme_changed unless @closed } }
     end
 
     # Starts *argv*, nil the user's shell, in *dir* with *env* added to the
@@ -235,13 +237,22 @@ module Tesserula::VT
       hear(Grid::Event::Scroll, first: true) { |ev| scrolled(ev) }
       hear(Grid::Event::DragOver, first: true) { |ev| drag_over(ev) }
       hear(Grid::Event::DropOffered, first: true) { |ev| drop_offered(ev) }
-      @on_theme = surface.on_theme { surface.after_frame { @emulator.color_scheme_changed unless @closed } }
     end
 
     # Handles events of type *type* while the runner is open; a region keeps
     # its handlers, so a closed runner passes them on.
     private def hear(type : T.class, *, first : Bool = false, &block : T ->) : Nil forall T
-      @view.region.on(T, first: first) { |ev| block.call(ev) unless @closed }
+      region = @view.region
+      region.on(T, first: first) { |ev| block.call(ev) unless @closed || !region.same?(@view.region) }
+    end
+
+    # Follows the view to its new region.
+    private def follow_view : Nil
+      return if @closed
+      listen
+      return unless (panes = @tmux_panes) && (session = @emulator.tmux)
+      panes.close
+      @tmux_panes = TmuxPanes.new(@view, session)
     end
 
     # While tmux shows panes, what the program reads is tmux's control
