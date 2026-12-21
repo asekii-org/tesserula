@@ -204,8 +204,15 @@ module Tesserula::VT
     # Gives the terminal of a connected runner the size of the mirrored one,
     # *cols* by *rows*.
     def mirror_size(cols : Int32, rows : Int32) : Nil
-      return if cols <= 0 || rows <= 0 || {cols, rows} == @view.terminal.size
-      @view.terminal.resize(cols, rows)
+      term = @view.terminal
+      return if cols <= 0 || rows <= 0 || {cols, rows} == term.size
+      # The mirrored terminal blanks a prompt its shell draws again, and what
+      # it draws then comes in: blanking it here too would lose a prompt
+      # drawn before the resize.
+      redraws = term.redraws_prompt?
+      term.redraws_prompt = false
+      term.resize(cols, rows)
+      term.redraws_prompt = redraws
     end
 
     # Sends what the emulator says to the program.

@@ -211,6 +211,17 @@ describe Tesserula::VT::Runner do
     sent.should eq ["\e[2t"]
   end
 
+  it "keeps the mirrored prompt when it takes the mirrored size" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
+    runner.connect(->(bytes : Bytes) { }, ->(cols : Int32, rows : Int32) { })
+    runner.receive("above\r\n\e]133;A\a$ abc")
+    runner.mirror_size(30, 8)
+    term = runner.view.terminal
+    term.row_text(1).should eq "$ abc"
+    term.redraws_prompt?.should be_true
+  end
+
   it "reports whether the window is iconified and the screen's size" do
     surface = Tesserula::Grid::Surface.new(20, 6)
     runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
