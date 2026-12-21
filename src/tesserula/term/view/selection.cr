@@ -8,7 +8,22 @@ class Tesserula::Terminal::View
     {"search", "ctrl+shift+f", "Search", "Search the history and the screen"},
     {"copy_mode", "ctrl+shift+space", "Copy mode", "Select text with the keyboard"},
     {"hints", "ctrl+shift+e", "Hints", "Label links, paths and hashes to open or copy"},
+    {"scroll_line_up", "ctrl+shift+up", "Scroll up a line", "Scroll the history up a line"},
+    {"scroll_line_down", "ctrl+shift+down", "Scroll down a line", "Scroll the history down a line"},
+    {"scroll_page_up", "shift+page_up", "Scroll up a page", "Scroll the history up a page"},
+    {"scroll_page_down", "shift+page_down", "Scroll down a page", "Scroll the history down a page"},
+    {"scroll_top", "ctrl+shift+home", "Scroll to the top", "Scroll to the top of the history"},
+    {"scroll_bottom", "ctrl+shift+end", "Scroll to the bottom", "Scroll to the bottom of the history"},
+    {"previous_prompt", "ctrl+shift+z", "Previous prompt", "Scroll to the prompt above"},
+    {"next_prompt", "ctrl+shift+x", "Next prompt", "Scroll to the prompt below"},
+    {"previous_mark", "ctrl+shift+k", "Previous mark", "Scroll to the mark above"},
+    {"next_mark", "ctrl+shift+j", "Next mark", "Scroll to the mark below"},
+    {"copy_last_output", "ctrl+shift+g", "Copy last output", "Copy what the last command printed"},
   }
+
+  # Returns the `ACTIONS` that take the argument `count`, how many lines or
+  # pages to scroll, 1 when left out.
+  COUNTED = {"scroll_line_up", "scroll_line_down", "scroll_page_up", "scroll_page_down"}
 
   # Presses at one cell within this many milliseconds count as one click
   # more: two select words, three lines.
@@ -53,20 +68,49 @@ class Tesserula::Terminal::View
   private def add_actions : Nil
     ACTIONS.each do |(name, keys, title, description)|
       full = "terminal.#{name}"
-      @region.action(full, description, title: title, category: "Terminal") { run(name) }
+      if COUNTED.includes?(name)
+        @region.action(full, description, title: title, category: "Terminal", args: {"count" => "integer?"}) do |c|
+          count = c["count"]
+          run(name, count.is_a?(Int64) ? count.clamp(Int32::MIN, Int32::MAX).to_i : 1)
+        end
+      else
+        @region.action(full, description, title: title, category: "Terminal") { run(name) }
+      end
       @region.surface.bind_default(keys, full)
     end
   end
 
-  # Runs action *name*; false lets its key go on to the region's handlers.
-  private def run(name : String) : Bool
+  # Runs the action `terminal.`*name* of `ACTIONS` on this view, *count* times
+  # for the `COUNTED` ones; returns false for an unknown *name*, a count below
+  # 1, and when there is nothing to copy or no prompt or mark to scroll to.
+  #
+  # ```
+  # view.run("scroll_page_up", 2)
+  # ```
+  def run(name : String, count : Int32 = 1) : Bool
+    t = @terminal
+    return false if count < 1 && COUNTED.includes?(name)
     case name
-    when "copy"       then return copying? ? copy_out : copy_selection
-    when "paste"      then @region.surface.paste
-    when "select_all" then @terminal.select_all
-    when "search"     then searching? ? close_search : open_search
-    when "copy_mode"  then copying? ? stop_copy_mode : start_copy_mode
-    when "hints"      then hinting? ? stop_hints : start_hints
+    when "copy"             then return copying? ? copy_out : copy_selection
+    when "paste"            then @region.surface.paste
+    when "select_all"       then t.select_all
+    when "search"           then searching? ? close_search : open_search
+    when "copy_mode"        then copying? ? stop_copy_mode : start_copy_mode
+    when "hints"            then hinting? ? stop_hints : start_hints
+    when "scroll_line_up"   then t.scroll_view(count)
+    when "scroll_line_down" then t.scroll_view(-count)
+    when "scroll_page_up"   then t.scroll_view((t.rows - 1) * count)
+    when "scroll_page_down" then t.scroll_view((1 - t.rows) * count)
+    when "scroll_top"       then t.scroll_view(t.history_size)
+    when "scroll_bottom"    then t.scroll_to_bottom
+    when "previous_prompt"  then return t.scroll_to_prompt(-1)
+    when "next_prompt"      then return t.scroll_to_prompt(1)
+    when "previous_mark"    then return t.scroll_to_mark(-1)
+    when "next_mark"        then return t.scroll_to_mark(1)
+    when "copy_last_output"
+      return false unless text = t.last_command_output
+      @region.surface.copy(text)
+    else return false
     end
     true
   end

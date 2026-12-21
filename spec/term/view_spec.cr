@@ -636,6 +636,32 @@ describe Terminal::View do
     shown.color(0, 0).should eq RED
   end
 
+  it "scrolls, jumps to prompts and marks, and copies the last output by action" do
+    hand = Hand.new(10, 3)
+    t = hand.term
+    t.write((1..10).join('\n') { |i| "l#{i}" })
+    t.mark_prompt
+    t.write("\n$ ls\n")
+    t.mark_output
+    t.write("out\n")
+    t.mark_command_finished(0)
+    hand.view.run("scroll_line_up", 2).should be_true
+    t.view_offset.should eq 2
+    hand.view.run("scroll_line_down", 0).should be_false
+    hand.surface.perform("terminal.scroll_page_up", count: 2_i64)
+    t.view_offset.should eq 6
+    hand.view.run("scroll_top").should be_true
+    t.view_offset.should eq t.history_size
+    hand.view.run("scroll_bottom")
+    t.view_offset.should eq 0
+    hand.view.run("previous_prompt").should be_true
+    t.view_ref(0).flags.prompt?.should be_true
+    hand.view.run("previous_mark").should be_false
+    hand.view.run("copy_last_output").should be_true
+    hand.copied.should eq ["out"]
+    hand.view.run("nothing").should be_false
+  end
+
   describe "selecting" do
     it "selects with the mouse and tells who listens" do
       hand = Hand.new(12, 3)

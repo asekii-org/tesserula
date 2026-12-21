@@ -6,17 +6,30 @@ the region's handlers.
 
 ## Shortcuts
 
-| Action                | Default keys       | Does                                             |
-|-----------------------|--------------------|--------------------------------------------------|
-| `terminal.copy`       | `ctrl+shift+c`     | copies the selection                             |
-| `terminal.paste`      | `ctrl+shift+v`     | pastes: the region gets `Event::Paste`           |
-| `terminal.select_all` | `ctrl+shift+a`     | selects the history and the screen               |
-| `terminal.search`     | `ctrl+shift+f`     | opens the search prompt                          |
-| `terminal.copy_mode`  | `ctrl+shift+space` | selects with the keyboard                        |
-| `terminal.hints`      | `ctrl+shift+e`     | labels links, paths and hashes to open or copy   |
+| Action                      | Default keys       | Does                                           |
+|-----------------------------|--------------------|------------------------------------------------|
+| `terminal.copy`             | `ctrl+shift+c`     | copies the selection                           |
+| `terminal.paste`            | `ctrl+shift+v`     | pastes: the region gets `Event::Paste`         |
+| `terminal.select_all`       | `ctrl+shift+a`     | selects the history and the screen             |
+| `terminal.search`           | `ctrl+shift+f`     | opens the search prompt                        |
+| `terminal.copy_mode`        | `ctrl+shift+space` | selects with the keyboard                      |
+| `terminal.hints`            | `ctrl+shift+e`     | labels links, paths and hashes to open or copy |
+| `terminal.scroll_line_up`   | `ctrl+shift+up`    | scrolls the history up a line                  |
+| `terminal.scroll_line_down` | `ctrl+shift+down`  | scrolls down a line                            |
+| `terminal.scroll_page_up`   | `shift+page_up`    | scrolls the history up a page                  |
+| `terminal.scroll_page_down` | `shift+page_down`  | scrolls down a page                            |
+| `terminal.scroll_top`       | `ctrl+shift+home`  | scrolls to the top of the history              |
+| `terminal.scroll_bottom`    | `ctrl+shift+end`   | scrolls to the bottom                          |
+| `terminal.previous_prompt`  | `ctrl+shift+z`     | scrolls to the prompt above                    |
+| `terminal.next_prompt`      | `ctrl+shift+x`     | scrolls to the prompt below                    |
+| `terminal.previous_mark`    | `ctrl+shift+k`     | scrolls to the mark above                      |
+| `terminal.next_mark`        | `ctrl+shift+j`     | scrolls to the mark below                      |
+| `terminal.copy_last_output` | `ctrl+shift+g`     | copies what the last command printed           |
 
 Keys you bound on the surface before making the view stay yours. Run an action
-with `surface.perform("terminal.copy")`.
+with `surface.perform("terminal.copy")`, or on one view with
+`view.run("scroll_page_up", 2)`. The four `scroll_line` and `scroll_page`
+actions take a `count`.
 
 ## Selection
 
