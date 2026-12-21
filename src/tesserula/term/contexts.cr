@@ -32,7 +32,7 @@ module Tesserula
     private class Tinted
       getter context : Context
       getter list : PageList
-      getter start : Pin
+      property start : Pin
       property stop : Pin? = nil
 
       def initialize(@context : Context, @list : PageList, @start : Pin)
@@ -141,6 +141,40 @@ module Tesserula
       ref = list[cursor.y]
       ref = list.offset(ref, -1) || ref if cursor.x == 0
       list.track(Pin.new(ref.page, ref.row, 0))
+    end
+
+    # Takes the rows of index *a* to *b* of the screen's list out of the
+    # tinted stretches, before they are erased.
+    private def erase_tints(a : Int32, b : Int32) : Nil
+      list = @screen.list
+      @tinted.dup.each do |span|
+        next unless span.list.same?(list)
+        from = list.index(span.start.ref)
+        to = span.stop.try { |pin| list.index(pin.ref) } || Int32::MAX
+        next if to < a || from > b
+        if from >= a && to <= b
+          # A context still running goes on from the first row erased.
+          span.stop ? forget_tinted(span) : repin(span, start: a)
+        elsif from >= a
+          repin(span, start: b + 1)
+        elsif to <= b
+          a - 1 < list.first_shown ? forget_tinted(span) : repin(span, stop: a - 1)
+        end
+      end
+    end
+
+    private def repin(span : Tinted, *, start : Int32? = nil, stop : Int32? = nil) : Nil
+      list = span.list
+      if start
+        list.untrack(span.start)
+        ref = list.at(start)
+        span.start = list.track(Pin.new(ref.page, ref.row, 0))
+      end
+      if stop
+        span.stop.try { |pin| list.untrack(pin) }
+        ref = list.at(stop)
+        span.stop = list.track(Pin.new(ref.page, ref.row, 0))
+      end
     end
 
     private def forget_tinted(span : Tinted) : Nil

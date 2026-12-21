@@ -289,6 +289,17 @@ describe Terminal::View do
     lit.call.should be > 4
   end
 
+  it "hides the badge and the progress bar under a region over the view" do
+    shown = Shown.new(20, 10)
+    shown.term.badge = "MMMM"
+    shown.term.report_status(:working, progress: 100)
+    shown.surface.root.add("cover") { |w, h| {0, 0, w, h} }
+    shown.show
+    lit = (0...20).count { |x| (0...2).any? { |y| (0..4).any? { |i| shown.color(x, y, 0.5, i / 5).sum(&.to_i) > 0 } } }
+    lit.should eq 0
+    shown.color(1, 0, dy: 0.05).should eq({0, 0, 0})
+  end
+
   it "paints the progress bar over the top of the first row" do
     shown = Shown.new(10, 2)
     shown.term.report_status(:working, progress: 50)

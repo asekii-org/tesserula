@@ -87,6 +87,10 @@ module Tesserula
     # protected text (DECSED). Erasing all of it also removes the images on
     # the screen.
     def erase_display(what : Erase = Erase::ToEnd, *, selective : Bool = false) : Nil
+      if what.all? && !selective
+        list = @screen.list
+        erase_tints(list.active_top, Int32::MAX)
+      end
       @screen.erase_display(what.value, selective: selective)
       remove_screen_images if what.all? && !selective
       touch
@@ -104,6 +108,7 @@ module Tesserula
     # Removes the history and its images (ED 3).
     def clear_history : Nil
       list = @screen.list
+      erase_tints(list.first_shown, list.active_top - 1) if list.active_top > list.first_shown
       @screen.clear_history
       graphics.delete { |pl| pl.list.same?(list) && pl.index < list.active_top }
       damage

@@ -31,7 +31,7 @@ term.scroll_to_context(-1) # the view to the context start above its top
 - A `Terminal::View` tints the default background of rows output in a
   `Remote` context blue and in an `Elevate` context red, from the row it
   started on to the last it wrote; the alternate screen all over while one
-  runs.
+  runs. Erasing the screen or the history takes the tint off what it erased.
 - `tesserula/vt` reads OSC 3008 and ends only the contexts its program started.
 
 Back to [Protocols](../protocols.md).

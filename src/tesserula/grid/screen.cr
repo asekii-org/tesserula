@@ -14,7 +14,7 @@ module Tesserula::Grid
 
     # A big text and the rows, top inclusive and bottom exclusive, its
     # region shows.
-    record Big, block : Render::Block, top : Int32, bottom : Int32
+    record Big, block : Render::Block, top : Int32, bottom : Int32, owner : Int32 = -1
 
     # The cursor's cell, shape, whether it is drawn solid and its color
     # (RGBA), moved *dx*, *dy* pixels and clipped to the cells *clip* (x0,
@@ -96,6 +96,7 @@ module Tesserula::Grid
       @idle.clear
       @idle_carets.clear
       draw(top, 0, 0, @cols, @rows)
+      @bigs.reject! { |big| covered?(big) }
       slide
       show_pictures
       place_caret(surface)
@@ -153,7 +154,7 @@ module Tesserula::Grid
         l = @looks[b.style]
         block = Render::Block.new(bx, by, b.cols, b.rows, b.text, b.scale, l.attr, l.fg, l.ul, l.overline,
           align(b.halign), align(b.valign))
-        @bigs << Big.new(block, y0, y1)
+        @bigs << Big.new(block, y0, y1, idx)
       end
       canvas.pictures.each do |p|
         s = r.surface
@@ -170,6 +171,17 @@ module Tesserula::Grid
         end
       end
       r.each_child { |c| draw(c, x0, y0, x1, y1) }
+    end
+
+    # Whether a region drawn later covers a cell of *big* that its own region
+    # shows: a big text is drawn whole, or not at all.
+    private def covered?(big : Big) : Bool
+      b = big.block
+      y0 = Math.max(b.y, big.top)
+      y1 = Math.min(b.y + b.rows, big.bottom)
+      x0 = Math.max(b.x, 0)
+      x1 = Math.min(b.x + b.cols, @cols)
+      (y0...y1).any? { |y| (x0...x1).any? { |x| @owners[y * @cols + x] != big.owner } }
     end
 
     # The cell at *x*, *y* of *canvas*, half of a wide cell blanked at the

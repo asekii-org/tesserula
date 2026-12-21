@@ -800,6 +800,27 @@ describe Terminal do
       term.tints.should be_empty
     end
 
+    it "drops the tint of rows erased or cleared from the history" do
+      term = Terminal.new(10, 3, Terminal::Options.new(history: 10))
+      term.start_context(:remote)
+      term.write("a\n")
+      term.end_context
+      term.write("b\n")
+      term.start_context(:elevate)
+      term.write("c\nd\ne")
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX ? -1 : r.end, k.elevate?} }.should eq [{0, 0, false}, {2, -1, true}]
+      term.erase_display(:all)
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX ? -1 : r.end, k.elevate?} }.should eq [{0, 0, false}, {2, -1, true}]
+      term.clear_history
+      term.tints.map { |(r, k)| {r.begin, r.end == Int32::MAX ? -1 : r.end} }.should eq [{0, -1}]
+      term.end_context
+      term.write("\n")
+      term.erase_display(:all)
+      term.tints.should eq [{0..0, Terminal::Context::Kind::Elevate}]
+      term.clear_history
+      term.tints.should be_empty
+    end
+
     it "fills the badge's variables in" do
       term = Terminal.new(12, 3)
       term.set_user_var("branch", "main")
