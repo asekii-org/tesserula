@@ -44,6 +44,21 @@ private def wait_for(what : String, file = __FILE__, line = __LINE__, & : -> Boo
   end
 end
 
+# Runs the block, which holds expectations, until they all pass; raises the
+# last failure after five seconds. Input reaches the window and shows in a
+# frame some time after it is sent, later on a busy machine.
+private def eventually(& : ->) : Nil
+  deadline = Tesserula.now_ms + 5000
+  loop do
+    begin
+      return yield
+    rescue ex : Spec::AssertionFailed | NilAssertionError
+      raise ex if Tesserula.now_ms > deadline
+      sleep 10.milliseconds
+    end
+  end
+end
+
 # An app with a terminal in its window, `TOP` rows below the window's edge and
 # as many above its bottom, that writes what is typed.
 private class App
@@ -122,6 +137,18 @@ private class App
     @surface.synchronize { yield term }
   end
 
+  # Returns what the block reads from the terminal once it stays the same
+  # for a few frames, as after smooth scrolling ends.
+  def still(& : Terminal -> T) : T forall T
+    last = ask { |t| yield t }
+    loop do
+      settle
+      now = ask { |t| yield t }
+      return now if now == last
+      last = now
+    end
+  end
+
   # Gives the window time to take input and show a frame.
   def settle : Nil
     sleep 80.milliseconds
@@ -194,13 +221,13 @@ describe "a terminal in a window" do
       app.settle
       count = app.typed.size
       app.settle
-      app.typed.size.should eq count
+      eventually { app.typed.size.should eq count }
       app.update(&.reset)
       app.type("Hello, World! 1+1")
       app.tap(:enter)
       app.type("abc")
       app.tap(:backspace)
-      app.ask { |t| {t.row_text(0), t.row_text(1), t.cursor} }.should eq({"Hello, World! 1+1", "ab", {2, 1}})
+      eventually { app.ask { |t| {t.row_text(0), t.row_text(1), t.cursor} }.should eq({"Hello, World! 1+1", "ab", {2, 1}}) }
     end
   end
 
@@ -208,18 +235,18 @@ describe "a terminal in a window" do
     App.open do |app|
       app.update(&.write("one two-x three\nfour five"))
       app.drag({4, 0}, {3, 1})
-      app.selected.should eq "two-x three\nfour"
-      app.session.primary_selection.text.should eq "two-x three\nfour"
+      eventually { app.selected.should eq "two-x three\nfour" }
+      wait_for("the primary selection") { app.session.primary_selection.text == "two-x three\nfour" }
       app.click(5, 0)
       app.selected.should be_nil
       sleep 450.milliseconds
       app.click(5, 0, 2)
-      app.selected.should eq "two-x"
+      eventually { app.selected.should eq "two-x" }
       sleep 450.milliseconds
       app.click(5, 0, 3)
-      app.selected.should eq "one two-x three"
+      eventually { app.selected.should eq "one two-x three" }
       app.session.keyboard.hold(Mods::Alt) { app.drag({1, 0}, {2, 1}) }
-      app.selected.should eq "ne\nou"
+      eventually { app.selected.should eq "ne\nou" }
     end
   end
 
@@ -233,9 +260,9 @@ describe "a terminal in a window" do
       app.session.pointer.release
       app.settle
       offset = app.ask(&.view_offset)
-      app.selected.not_nil!.lines.size.should be > 10
+      eventually { app.selected.not_nil!.lines.size.should be > 10 }
       sleep 150.milliseconds
-      app.ask(&.view_offset).should eq offset
+      eventually { app.ask(&.view_offset).should eq offset }
     end
   end
 
@@ -244,7 +271,7 @@ describe "a terminal in a window" do
       app.update(&.write("copy me"))
       app.drag({0, 0}, {3, 0})
       app.tap(:c, CTRL_SHIFT)
-      app.session.clipboard.text.should eq "copy"
+      eventually { app.session.clipboard.text.should eq "copy" }
       app.session.clipboard.text = " pasted ünï"
       app.settle
       app.tap(:v, CTRL_SHIFT)
@@ -265,19 +292,19 @@ describe "a terminal in a window" do
       app.type("needle")
       first = app.ask(&.view_offset)
       first.should be > 0
-      app.color(0, app.ask(&.rows) - 1, dx: -0.4).should eq({255_u8, 255_u8, 0_u8})
+      eventually { app.color(0, app.ask(&.rows) - 1, dx: -0.4).should eq({255_u8, 255_u8, 0_u8}) }
       app.tap(:enter)
       second = app.ask(&.view_offset)
       second.should be > first
       app.tap(:enter, Mods::Shift)
-      app.ask(&.view_offset).should eq first
+      eventually { app.ask(&.view_offset).should eq first }
       app.type("zz")
       app.ask(&.search_pattern).should_not be_nil
       app.tap(:escape)
       app.ask(&.search_pattern).should be_nil
       app.typed.should be_empty
       app.type("x")
-      app.typed.should eq ["x"]
+      eventually { app.typed.should eq ["x"] }
     end
   end
 
@@ -287,20 +314,20 @@ describe "a terminal in a window" do
       app.tap(:space, CTRL_SHIFT)
       app.type("ggwve")
       app.type("y")
-      app.session.clipboard.text.should eq "beta"
+      eventually { app.session.clipboard.text.should eq "beta" }
       app.surface.synchronize { app.view.copying? }.should be_false
       app.tap(:space, CTRL_SHIFT)
       app.type("gg")
       app.type("/del")
       app.tap(:enter)
-      app.ask(&.copy_cursor).should eq({6, 1})
+      eventually { app.ask(&.copy_cursor).should eq({6, 1}) }
       app.type("V")
       app.tap(:enter)
-      app.session.clipboard.text.should eq "gamma delta"
+      eventually { app.session.clipboard.text.should eq "gamma delta" }
       app.tap(:space, CTRL_SHIFT)
       app.drag({0, 0}, {4, 0})
       app.type("y")
-      app.session.clipboard.text.should eq "alpha"
+      eventually { app.session.clipboard.text.should eq "alpha" }
       app.typed.should be_empty
     end
   end
@@ -310,16 +337,13 @@ describe "a terminal in a window" do
       app.update(&.write((1..300).join('\n')))
       app.session.pointer.move_to(*app.at(5, 5))
       app.session.pointer.wheel(-2)
-      app.settle
-      wheel = app.ask(&.view_offset)
-      wheel.should be > 0
+      wait_for("the wheel's scrolling") { app.ask(&.view_offset) > 0 }
+      wheel = app.still(&.view_offset)
       app.session.pointer.scroll(dy: -app.cell[1] * 4)
       app.session.pointer.scroll_end
-      app.settle
-      app.ask(&.view_offset).should be > wheel
+      wait_for("the touchpad's scrolling") { app.ask(&.view_offset) > wheel }
       app.session.pointer.wheel(100)
-      app.settle
-      app.ask(&.view_offset).should eq 0
+      wait_for("the bottom") { app.ask(&.view_offset) == 0 }
     end
   end
 
@@ -329,7 +353,7 @@ describe "a terminal in a window" do
       app.drag({0, 0}, {4, 0})
       app.opened.should be_empty
       app.click(2, 0)
-      app.opened.should eq ["https://example.org/a"]
+      eventually { app.opened.should eq ["https://example.org/a"] }
     end
   end
 
@@ -340,7 +364,7 @@ describe "a terminal in a window" do
       app.session.command("resize set 400 300")
       wait_for("resize") { app.ask(&.cols) == 400 // app.cell[0] }
       cols = 400 // app.cell[0]
-      app.ask { |t| {t.row_text(0).size, t.row_text(1).size} }.should eq({cols, 70 - cols})
+      eventually { app.ask { |t| {t.row_text(0).size, t.row_text(1).size} }.should eq({cols, 70 - cols}) }
       app.session.command("floating disable")
       wait_for("resize back") { app.ask(&.row_text(0)).size == 70 }
     end
@@ -351,12 +375,14 @@ describe "a terminal in a window" do
       app.update { |t| t.write("ab", Terminal::Pen.new(bg: "#ff0000")) }
       {1.5, 2.0}.each do |scale|
         app.session.scale = scale
-        app.settle
-        app.settle
         cw, ch = Grid::Embed.cell_size(FONT, scale)
-        shot = app.shoot
         y = App::TOP * ch
-        {shot[2 * cw - 1, y + 1], shot[2 * cw + 1, y + 1], shot[cw, y - 2]}.map { |c| {c[0], c[1], c[2]} }.should eq({RED, GRAY, BLACK})
+        seen = nil
+        wait_for("a sharp frame at scale #{scale}") do
+          shot = app.shoot
+          seen = {shot[2 * cw - 1, y + 1], shot[2 * cw + 1, y + 1], shot[cw, y - 2]}.map { |c| {c[0], c[1], c[2]} }
+          seen == {RED, GRAY, BLACK}
+        end
       end
     ensure
       app.session.scale = 1.0
@@ -365,21 +391,19 @@ describe "a terminal in a window" do
 
   it "hollows the cursor when another window takes the focus" do
     App.open do |app|
-      app.color(0, 0).should eq GRAY
+      wait_for("the cursor") { app.color(0, 0) == GRAY }
       # /proc/self/exe runs this binary even when `crystal spec` replaced
       # the file meanwhile, which leaves `Process.executable_path` nil.
       other = Process.new("/proc/self/exe", env: {"TESSERULA_OTHER_WINDOW" => "1"})
       begin
         wait_for("focus change") { !app.window.focused? }
-        app.settle
-        app.color(0, 0).should eq BLACK
+        wait_for("the hollow cursor") { app.color(0, 0) == BLACK }
       ensure
         other.terminate
         other.wait
       end
       wait_for("focus") { app.window.focused? }
-      app.settle
-      app.color(0, 0).should eq GRAY
+      wait_for("the cursor") { app.color(0, 0) == GRAY }
     end
   end
 
@@ -402,10 +426,12 @@ describe "a terminal in a window" do
         t.write('\u{100000}')
         t.write_status(&.write("    ", Terminal::Pen.new(bg: "#ff0000")))
       end
-      shot = app.shoot
-      app.color(7, 1, shot: shot).should eq BLUE
-      app.color(12, 0, shot: shot).should eq GREEN
-      app.color(1, app.ask(&.rows), shot: shot).should eq RED
+      status_row = app.ask(&.rows)
+      wait_for("the image, glyph and status line") do
+        shot = app.shoot
+        app.color(7, 1, shot: shot) == BLUE && app.color(12, 0, shot: shot) == GREEN &&
+          app.color(1, status_row, shot: shot) == RED
+      end
       seen = Set({UInt8, UInt8, UInt8}).new
       wait_for("both frames") { seen << app.color(1, 0); seen.size == 2 }
       seen.should eq Set{RED, GREEN}
@@ -433,8 +459,8 @@ describe "a terminal in a window" do
     App.open do |app|
       png = Tesserula::PNG.encode(Bytes[1, 2, 3, 255], 1, 1)
       app.update { |t| t.copy({"image/png" => png, "text/plain" => "dot"}) }
-      app.session.clipboard.read("image/png").should eq png
-      app.session.clipboard.text.should eq "dot"
+      eventually { app.session.clipboard.read("image/png").should eq png }
+      eventually { app.session.clipboard.text.should eq "dot" }
       app.session.clipboard.set({"text/html" => "<b>".to_slice})
       app.settle
       got = [] of Bytes? | Array(String)
@@ -518,7 +544,7 @@ describe "a terminal in a window" do
       File.touch("#{dir}/click")
       # The button is out of range for it, so only its end can be heard.
       app.settle
-      app.surface.synchronize { heard.dup }.should eq [1, "closed", "replaced"]
+      eventually { app.surface.synchronize { heard.dup }.should eq [1, "closed", "replaced"] }
     end
   ensure
     ENV["PATH"] = path if path
