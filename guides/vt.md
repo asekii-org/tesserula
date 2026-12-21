@@ -68,6 +68,9 @@ copy.feed(emulator.capture(state: true))
 - `history: false` leaves the history out.
 - `state: true` adds the titles, the alternate screen when in use, keyboard
   protocol flags, modes and margins: what a mirror of the program needs.
+- `images: true` adds the images, placements and animations as kitty
+  graphics, with a private key `K` for what kitty graphics cannot say
+  (images kept by no id, their shape and layer).
 - `Terminal#html` writes the screen as HTML.
 
 ## What it reads

@@ -1,3 +1,6 @@
+require "base64"
+require "compress/zlib"
+
 # Captures: the terminal as the escape sequences that recreate it.
 class Tesserula::VT::Emulator
   # Returns the screen in use, with the history above it unless *history* is
@@ -11,21 +14,33 @@ class Tesserula::VT::Emulator
   # keyboard protocol flags, the modes that differ from their power-on values
   # and the margins.
   #
+  # With *images*, they also recreate the images, their placements and
+  # animations, as kitty graphics with a private key `K` for what kitty
+  # graphics cannot say. An image placed relative to another keeps that only
+  # when both were placed by id; otherwise it is placed at its cell.
+  #
   # ```
   # copy = Tesserula::VT::Emulator.new(Tesserula::Terminal.new(term.cols, term.rows))
   # copy.feed(emulator.capture(state: true))
   # ```
-  def capture(*, history : Bool = true, state : Bool = false) : String
-    String.build { |io| capture(io, history: history, state: state) }
+  def capture(*, history : Bool = true, state : Bool = false, images : Bool = false) : String
+    String.build { |io| capture(io, history: history, state: state, images: images) }
   end
 
   # :ditto:
-  def capture(io : IO, *, history : Bool = true, state : Bool = false) : Nil
+  def capture(io : IO, *, history : Bool = true, state : Bool = false, images : Bool = false) : Nil
+    placements = ->(p : Terminal::Placement) { capture_placement(io, p) } if images
+    capture_images(io) if images
     if state
-      capture_state(io, history)
+      capture_state(io, history, placements)
     else
-      @terminal.replay(io, history: history, alternate: @terminal.alternate_screen?, click_events: @click_events)
+      replay(io, history, @terminal.alternate_screen?, placements)
     end
+  end
+
+  private def replay(io : IO, history : Bool, alternate : Bool, placements : Proc(Terminal::Placement, Nil)?) : Nil
+    @terminal.replay(io, history: history, alternate: alternate, click_events: @click_events, placements: placements)
+    capture_relative(io) if placements
   end
 
   # The modes a capture with state leaves alone: the alternate screen and
@@ -35,15 +50,15 @@ class Tesserula::VT::Emulator
   private CAPTURE_SKIPPED = {Terminal::Mode::AltScreen, Terminal::Mode::Origin, Mode::Columns132,
                              Terminal::Mode::CursorVisible, Mode::SynchronizedOutput}
 
-  private def capture_state(io : IO, history : Bool) : Nil
+  private def capture_state(io : IO, history : Bool, placements : Proc(Terminal::Placement, Nil)?) : Nil
     t = @terminal
     io << "\e]2;" << t.title.delete(&.control?) << "\e\\" unless t.title.empty?
     io << "\e]1;" << t.icon_title.delete(&.control?) << "\e\\" unless t.icon_title.empty?
-    t.replay(io, history: history, click_events: @click_events)
+    replay(io, history, false, placements)
     capture_keyboard(io, @kitty_main.last)
     if t.alternate_screen?
       io << "\e[?1049h\e[H"
-      t.replay(io, history: false, alternate: true, click_events: @click_events)
+      replay(io, false, true, placements)
       capture_keyboard(io, @kitty_alt.last)
     end
     io << "\e[>4;" << @modify_other_keys << 'm' unless @modify_other_keys == 0
@@ -85,5 +100,143 @@ class Tesserula::VT::Emulator
     return unless t.mode?(Terminal::Mode::Origin)
     x, y = t.cursor
     io << "\e[?6h\e[" << y - top + 1 << ';' << x - left + 1 << 'H'
+  end
+
+  # The placements a capture wrote on the rows of the screen being written.
+  @capture_written = [] of Terminal::Placement
+
+  # The base64 characters of one chunk of pixels; a multiple of 4.
+  private CAPTURE_CHUNK = 1 << 20
+
+  # Writes the images kept by id, with their frames and animation state, and
+  # their virtual placements.
+  private def capture_images(io : IO) : Nil
+    store = @terminal.image_store
+    store.each_image { |id, image, number| capture_image(io, id, image, number) }
+    store.each_virtual do |v|
+      io << "\e_Ga=p,U=1,q=2,i=" << v.image_id
+      io << ",p=" << v.id unless v.id == 0
+      io << ",c=" << v.cols << ",r=" << v.rows
+      capture_source(io, v.source)
+      io << "\e\\"
+    end
+  end
+
+  private def capture_image(io : IO, id : UInt32, image : Terminal::Image, number : UInt32) : Nil
+    keys = "a=t,q=2,i=#{id}"
+    keys += ",I=#{number}" unless number == 0
+    capture_pixels(io, keys, image, image.frame(0)) { }
+    (1...image.frame_count).each do |n|
+      gap = image.gap(n)
+      capture_pixels(io, "a=f,q=2,i=#{id},X=1,z=#{gap > 0 ? gap : -1}", image, image.frame(n)) { }
+    end
+    io << "\e_Ga=a,q=2,i=" << id << ",r=1,z=" << image.gap(0) << "\e\\" if image.gap(0) > 0
+    return if image.frame_count == 1 && image.playback.stopped? && image.loops == 0
+    state = case image.playback
+            in .stopped? then 1
+            in .loading? then 2
+            in .running? then 3
+            end
+    io << "\e_Ga=a,q=2,i=" << id << ",c=" << image.current + 1
+    io << ",s=" << state << ",v=" << image.loops + 1 << "\e\\"
+  end
+
+  # Writes placement *p* at its cell, leaving the cursor where it was; one
+  # placed relative to another by id waits for `#capture_relative`.
+  private def capture_placement(io : IO, p : Terminal::Placement) : Nil
+    return if relative_name(p)
+    @capture_written << p
+    io << "\e7\e[" << p.col + 1 << 'G'
+    if name = @terminal.image_store.name_of?(p)
+      io << "\e_Ga=p,q=2,i=" << name[0]
+      io << ",p=" << name[1] unless name[1] == 0
+      io << ",K=" << capture_flags(p, 0_u32)
+      capture_place(io, p)
+      io << "\e\\"
+    else
+      capture_pixels(io, "a=T,q=2,K=#{capture_flags(p, K_ANONYMOUS)}", p.image, p.image.frame(0)) do
+        capture_place(io, p)
+      end
+    end
+    io << "\e8"
+  end
+
+  # Writes the placements relative to others by id on the screen just
+  # written, those they hang on first.
+  private def capture_relative(io : IO) : Nil
+    written = @capture_written
+    @capture_written = [] of Terminal::Placement
+    relative = @terminal.graphics.placements.select do |p|
+      next false unless relative_name(p)
+      root = p
+      while parent = root.parent
+        root = parent
+      end
+      written.any?(&.same?(root))
+    end
+    relative.sort_by!(&.depth).each do |p|
+      name, parent = relative_name(p).not_nil!
+      io << "\e_Ga=p,q=2,i=" << name[0]
+      io << ",p=" << name[1] unless name[1] == 0
+      io << ",P=" << parent[0] << ",Q=" << parent[1] << ",H=" << p.distance[0] << ",V=" << p.distance[1]
+      io << ",K=" << capture_flags(p, 0_u32)
+      capture_place(io, p)
+      io << "\e\\"
+    end
+  end
+
+  # The names of *p* and of its parent when both were placed by id.
+  private def relative_name(p : Terminal::Placement) : { {UInt32, UInt32}, {UInt32, UInt32} }?
+    parent = p.parent || return
+    store = @terminal.image_store
+    return unless (name = store.name_of?(p)) && (of = store.name_of?(parent))
+    {name, of}
+  end
+
+  # The bits of `K` for *p*: *flags* with its shape and layer.
+  private def capture_flags(p : Terminal::Placement, flags : UInt32) : UInt32
+    flags |= K_CONTAIN if p.contain?
+    flags | K_LAYER | (p.layer.value.to_u32 << 3)
+  end
+
+  # Writes a command with *keys* that sends *pixels*, the size of *image*;
+  # the block adds keys to the first chunk.
+  private def capture_pixels(io : IO, keys : String, image : Terminal::Image, pixels : Bytes, &) : Nil
+    packed = IO::Memory.new
+    Compress::Zlib::Writer.open(packed, Compress::Deflate::BEST_SPEED) { |z| z.write(pixels) }
+    data = Base64.strict_encode(packed.to_slice)
+    at = 0
+    first = true
+    loop do
+      chunk = data[at, CAPTURE_CHUNK]
+      at += chunk.bytesize
+      more = at < data.bytesize
+      io << "\e_G"
+      if first
+        io << keys << ",f=32,o=z,s=" << image.width << ",v=" << image.height
+        yield
+        first = false
+      else
+        io << "q=2"
+      end
+      io << ",m=1" if more
+      io << ';' << chunk << "\e\\"
+      break unless more
+    end
+  end
+
+  private def capture_place(io : IO, p : Terminal::Placement) : Nil
+    io << ",c=" << p.cols << ",r=" << p.rows
+    capture_source(io, p.source)
+    x, y = p.offset
+    io << ",X=" << x unless x == 0
+    io << ",Y=" << y unless y == 0
+    io << ",z=" << p.z unless p.z == 0
+    io << ",C=1"
+  end
+
+  private def capture_source(io : IO, source : {Int32, Int32, Int32, Int32}) : Nil
+    x, y, w, h = source
+    io << ",x=" << x << ",y=" << y << ",w=" << w << ",h=" << h
   end
 end

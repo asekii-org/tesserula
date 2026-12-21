@@ -112,6 +112,15 @@ class Tesserula::VT::Emulator
   private record LastPlaceholder, id : UInt32, placement : UInt32, row : Int32, col : Int32, high : Int32,
     cursor : {Int32, Int32}
 
+  # Bits of the private key `K`, which captures use to say what kitty
+  # graphics cannot: `K_CONTAIN` places an image keeping its shape (as
+  # iTerm2 images are), `K_ANONYMOUS` places one sent with `a=T` without
+  # keeping it by id (as sixel images are), `K_LAYER` takes the
+  # `Terminal::ImageLayer` from the next two bits instead of from `z`.
+  private K_CONTAIN   = 1_u32
+  private K_ANONYMOUS = 2_u32
+  private K_LAYER     = 4_u32
+
   # The most bytes an image may hold.
   private GRAPHICS_LIMIT = 320 * 1024 * 1024
   # The ids given to images sent without one start here.
@@ -189,8 +198,11 @@ class Tesserula::VT::Emulator
     data = inflate(data) if cmd.has?('o')
     w, h, pixels = decode_pixels(cmd, data)
     return graphics_reply(cmd, "OK") if cmd.char('a') == 'q'
-    id = cmd.has?('i') ? cmd.uint('i') : new_image_id
     made = Terminal::Image.new(w, h, pixels)
+    if cmd.char('a') == 'T' && cmd.uint('K') & K_ANONYMOUS != 0
+      return put(cmd, KittyImage.new(0, made))
+    end
+    id = cmd.has?('i') ? cmd.uint('i') : new_image_id
     @terminal.image_store.store(id, made, cmd.uint('I'))
     image = KittyImage.new(id, made)
     if cmd.char('a') == 'T'
@@ -334,13 +346,24 @@ class Tesserula::VT::Emulator
     end
     parent = relative_parent(cmd)
     z = cmd.int('z')
-    layer = z < BELOW_BACKGROUND ? Terminal::ImageLayer::BelowBackground : z < 0 ? Terminal::ImageLayer::BelowText : Terminal::ImageLayer::AboveText
+    layer = if cmd.uint('K') & K_LAYER != 0
+              Terminal::ImageLayer.from_value?(((cmd.uint('K') >> 3) & 3).to_u8) || Terminal::ImageLayer::AboveText
+            elsif z < BELOW_BACKGROUND
+              Terminal::ImageLayer::BelowBackground
+            else
+              z < 0 ? Terminal::ImageLayer::BelowText : Terminal::ImageLayer::AboveText
+            end
     begin
-      @terminal.image_store.place(image.id, pid,
-        cols: cols > 0 ? cols : nil, rows: rows > 0 ? rows : nil,
-        at: parent ? {cmd.int('H'), cmd.int('V')} : nil, relative_to: parent,
-        source: source, offset: {cmd.uint('X').to_i, cmd.uint('Y').to_i}, layer: layer, z: z,
-        cursor: cmd.uint('C') == 1 || parent ? Terminal::ImageCursor::Stay : Terminal::ImageCursor::After)
+      cursor = cmd.uint('C') == 1 || parent ? Terminal::ImageCursor::Stay : Terminal::ImageCursor::After
+      options = {cols: cols > 0 ? cols : nil, rows: rows > 0 ? rows : nil,
+                 at: parent ? {cmd.int('H'), cmd.int('V')} : nil, relative_to: parent,
+                 source: source, offset: {cmd.uint('X').to_i, cmd.uint('Y').to_i}, layer: layer, z: z,
+                 contain: cmd.uint('K') & K_CONTAIN != 0, cursor: cursor}
+      if image.id == 0
+        @terminal.place_image(img, **options)
+      else
+        @terminal.image_store.place(image.id, pid, **options)
+      end
     rescue e : ArgumentError | IndexError
       raise GraphicsError.new("EINVAL", e.message || "cannot place the image")
     end

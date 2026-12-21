@@ -44,11 +44,13 @@ module Tesserula
     # cursor, as the escape sequences that recreate them in a fresh terminal
     # of the same size: styles, hyperlinks, wide and sized text, wraps, line
     # sizes, shell integration marks (prompts with *click_events*) and where
-    # the last command's output ended.
-    def replay(io : IO, *, history : Bool = true, alternate : Bool = false, click_events : Int32 = 0) : Nil
+    # the last command's output ended. *placements* writes the images placed
+    # on each row, called with the cursor on that row.
+    def replay(io : IO, *, history : Bool = true, alternate : Bool = false, click_events : Int32 = 0,
+               placements : Proc(Placement, Nil)? = nil) : Nil
       screen = alternate ? @alt : @pages[@page]
       list = screen.list
-      Replay.new(io, self, list, click_events).write(history ? list.first_shown : list.active_top, screen.cursor)
+      Replay.new(io, self, list, click_events, placements).write(history ? list.first_shown : list.active_top, screen.cursor)
     end
 
     # :nodoc:
@@ -68,20 +70,21 @@ module Tesserula
       # Whether the cursor entered the row being written by wrapping.
       @carry = false
 
-      def initialize(@io : IO, @terminal : Terminal, @list : PageList, @click_events : Int32)
+      def initialize(@io : IO, @terminal : Terminal, @list : PageList, @click_events : Int32,
+                     @placements : Proc(Placement, Nil)?)
       end
 
       def write(first : Int32, cursor : Cursor) : Nil
         last = @list.active_top + @list.rows - 1
         (first..last).each do |i|
-          row(@list.at(i), i == last ? nil : @list.at(i + 1))
+          row(@list.at(i), i, i == last ? nil : @list.at(i + 1))
         end
         place_cursor(cursor)
       end
 
       # Writes *ref*, ending so that *after*, the row below, continues it
       # when *ref* wrapped.
-      private def row(ref : Ref, after : Ref?) : Nil
+      private def row(ref : Ref, index : Int32, after : Ref?) : Nil
         page = ref.page
         width = @terminal.row_width(ref)
         start_row
@@ -111,6 +114,7 @@ module Tesserula
         @carry = false
         output_end(ref)
         marks(ref)
+        placements(index)
         if after.nil?
         elsif ref.flags.wrapped?
           wrap(ref, width, after)
@@ -119,6 +123,14 @@ module Tesserula
           @io << "\r\n"
           @x = 0
           @pending = false
+        end
+      end
+
+      # Writes the images anchored on row *index*.
+      private def placements(index : Int32) : Nil
+        write = @placements || return
+        @terminal.graphics.placements.each do |p|
+          write.call(p) if p.list.same?(@list) && p.index == index
         end
       end
 
@@ -181,13 +193,30 @@ module Tesserula
         cell = ref[x]
         page = ref.page
         move(x)
-        pen(page.styles[cell.style], cell.link == 0 ? nil : page.links[cell.link], cell.protected?)
-        if text = page.cluster(ref.row, x)
+        style = page.styles[cell.style]
+        text = page.cluster(ref.row, x)
+        if @placements && text && Terminal.placeholder?(cell.rune) && (v = @terminal.image_store.virtual_showing?(style.fg & 0xffffff))
+          return placeholder_cell(ref, x, style, text, v)
+        end
+        pen(style, cell.link == 0 ? nil : page.links[cell.link], cell.protected?)
+        if text
           @io << text
         else
           @io << cell.rune.unsafe_chr
         end
         advance(cell.width.wide? ? 2 : 1, ref)
+      end
+
+      # Writes a cell showing part of virtual placement *v* as kitty
+      # graphics names it: the image id in the foreground, its high byte in a
+      # third mark, the placement id in the underline color.
+      private def placeholder_cell(ref : Ref, x : Int32, style : Style, text : String, v : ImageStore::Virtual) : Nil
+        id = v.image_id
+        ul = v.id == 0 ? Palette::UNSET : TrueColor.pack((v.id >> 16) & 0xff, (v.id >> 8) & 0xff, v.id & 0xff)
+        pen(Style.new(fg: TrueColor.pack((id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff), bg: style.bg, ul: ul), nil, false)
+        @io << text
+        @io << INDEX_MARKS[id >> 24].unsafe_chr unless id >> 24 == 0
+        advance(1, ref)
       end
 
       private def sized_cell(ref : Ref, x : Int32, m : MultiCell) : Nil

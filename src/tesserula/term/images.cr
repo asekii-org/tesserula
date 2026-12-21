@@ -45,8 +45,9 @@ module Tesserula
       getter list : PageList
       # The cell of an image without a parent.
       @pin : Pin?
+      # :nodoc:
       # Columns and rows from the parent's cell.
-      @distance = {0, 0}
+      getter distance = {0, 0}
 
       # :nodoc:
       def initialize(@graphics : Graphics, @image : Image, @list : PageList, at : Pin | {Placement, Int32, Int32}, @cols : Int32, @rows : Int32,
