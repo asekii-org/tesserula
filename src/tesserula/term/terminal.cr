@@ -325,9 +325,7 @@ module Tesserula
         (c0..Math.min(c1, ref.page.cols - 1)).each do |x|
           cell = ref[x]
           next if cell.width.tail? || cell.width.head?
-          if m = ref.page.multi(ref.row, x)
-            next unless m.dx == 0 && m.dy == 0
-          end
+          next unless ref.page.text_head?(ref.row, x)
           write_cell(io, ref, x)
         end
       end

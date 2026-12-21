@@ -222,9 +222,24 @@ class Tesserula::Render::GPU
       row = scene.clipped[y]
       next if row.empty?
       band = Rect.new(0, border[1] + y * ch, @w, ch)
-      at = @text.size
-      row.each { |t| @text << t unless shifts.any? { |sh| moves?(sh, scene, Scene.span(t)[0], y) } }
-      @clipped << {band, at, @text.size - at} if @text.size > at
+      spans = scene.clip_x[y]
+      i = 0
+      while i < row.size
+        span = spans[i]
+        at = @text.size
+        while i < row.size && spans[i] == span
+          t = row[i]
+          @text << t unless shifts.any? { |sh| moves?(sh, scene, Scene.span(t)[0], y) }
+          i += 1
+        end
+        next unless @text.size > at
+        rect = band
+        unless span == {Int32::MIN, Int32::MAX}
+          x0 = border[0] + span[0].clamp(0, @w)
+          rect = Rect.new(x0, band.y, Math.max(border[0] + span[1].clamp(0, @w) - x0, 0), band.h)
+        end
+        @clipped << {rect, at, @text.size - at}
+      end
       shifts.each do |sh|
         at = @text.size
         row.each { |t| @text << Scene.moved(t, sh.dx, sh.dy) if moves?(sh, scene, Scene.span(t)[0], y) }

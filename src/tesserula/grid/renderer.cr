@@ -119,7 +119,7 @@ module Tesserula::Grid
         list = [] of Render::Block
         @screen.bigs.each do |b|
           k = b.block
-          list << k if b.top <= y < b.bottom && k.y <= y < k.y + k.rows
+          list << k if b.top <= y < b.bottom && k.drawn[1] <= y < k.drawn[3]
         end
         list
       end

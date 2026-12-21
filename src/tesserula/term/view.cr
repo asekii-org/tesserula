@@ -468,7 +468,7 @@ module Tesserula
       private def draw_row(canvas : Grid::Canvas, y : Int32, ref : Ref, marks : Slice(Mark)?) : Nil
         return if y >= canvas.rows
         ref.page.flag(ref.row, RowFlags::Dirty, false)
-        canvas.blocks.reject! { |block| block.y == y }
+        canvas.blocks.reject! { |block| block.top == y }
         cols = Math.min(ref.page.cols, canvas.cols)
         if (ref.flags & RowFlags::SIZE).none?
           cols.times { |x| canvas.cells[y * canvas.cols + x] = grid_cell(canvas, ref, x, y, marks ? marks[x] : Mark::None) }
@@ -521,10 +521,10 @@ module Tesserula
         end
         style = grid_style(page.styles[packed.style], mark)
         if sized = page.multi(ref.row, x)
-          if sized.origin?
+          if sized.head?
             text = page.cluster(ref.row, x) || packed.rune.unsafe_chr.to_s
-            canvas.blocks << Grid::BigText.new(x, y, sized.cols.to_i, sized.rows, text, sized.text_scale, style,
-              align(sized.halign), align(sized.valign))
+            canvas.blocks << Grid::BigText.new(x - sized.dx, y - sized.dy, sized.cols.to_i, sized.rows, text,
+              sized.text_scale, style, align(sized.halign), align(sized.valign), sized.whole? ? nil : sized.part)
           end
           return Grid::Cell.new(style: style, tag: tag)
         end

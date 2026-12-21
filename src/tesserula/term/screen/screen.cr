@@ -1051,12 +1051,20 @@ module Tesserula
 
       # Prints *text* as one block of a text sizing command (OSC 66): *m*
       # without its place, which each cell of the block gets.
-      def print_sized(text : String, m : MultiCell) : Nil
+      def print_sized(text : String, m : MultiCell, part : {Int32, Int32, Int32, Int32}? = nil) : Nil
         scale = m.scale.to_i
-        w = (m.width > 0 ? m.width.to_i : UnicodeWidth.of(text, @placer.policy)) * scale
-        return if w <= 0
-        w = Math.min(w, cols)
-        scale = Math.min(scale, @bottom - @top + 1)
+        full = (m.width > 0 ? m.width.to_i : UnicodeWidth.of(text, @placer.policy)) * scale
+        return if full <= 0
+        if part
+          px, py, w, h = part
+          return if px < 0 || py < 0 || w <= 0 || h <= 0 || px + w > full || py + h > scale
+          w = Math.min(w, cols)
+        else
+          px = py = 0
+          full = w = Math.min(full, cols)
+          h = scale
+        end
+        h = Math.min(h, @bottom - @top + 1)
         wrap if @cursor.pending? && @modes[Mode::Autowrap]
         @cursor.pending = false
         if @cursor.x + w - 1 > edge
@@ -1066,24 +1074,31 @@ module Tesserula
             @cursor.x = Math.max(edge - w + 1, 0)
           end
         end
-        while @cursor.y + scale - 1 > @bottom
+        while @cursor.y + h - 1 > @bottom
           scroll_up(1)
           @cursor.y -= 1
         end
         x = @cursor.x
-        first = text.each_char.first.ord.to_u32
-        cluster = text.size > 1 ? text : nil
-        scale.times do |dy|
-          r = ref(@cursor.y + dy)
-          split_wide(r, x)
-          split_wide(r, x + w - 1)
-          id, link = pen_ids(r.page)
-          w.times do |dx|
-            rune = dx == 0 && dy == 0 ? first : 0_u32
-            r.page.write(r.row, x + dx, Packed.new(rune, id, Width::Narrow, @cursor.guarded?, link))
-            r.page.set_multi(r.row, x + dx, m.copy_with(cols: w.to_u8, dx: dx.to_u8, dy: dy.to_u8))
+        block = m.copy_with(cols: full.to_u8)
+        piece = part && !(px == 0 && py == 0 && w == full && h == scale)
+        unless part && same_piece?(text, block, x, w, h, px, py)
+          erase_pieces(x, w, h) if part
+          first = text.each_char.first.ord.to_u32
+          cluster = text.size > 1 ? text : nil
+          h.times do |dy|
+            r = ref(@cursor.y + dy)
+            split_wide(r, x)
+            split_wide(r, x + w - 1)
+            id, link = pen_ids(r.page)
+            w.times do |dx|
+              head = dx == 0 && dy == 0
+              r.page.write(r.row, x + dx, Packed.new(head ? first : 0_u32, id, Width::Narrow, @cursor.guarded?, link))
+              cell = block.copy_with(dx: (px + dx).to_u8, dy: (py + dy).to_u8)
+              cell = cell.copy_with(part_cols: w.to_u8, part_rows: h.to_u8) if head && piece
+              r.page.set_multi(r.row, x + dx, cell)
+            end
+            r.page.set_cluster(r.row, x, cluster) if cluster && dy == 0
           end
-          r.page.set_cluster(r.row, x, cluster) if cluster && dy == 0
         end
         if x + w > edge
           @cursor.x = edge
@@ -1092,6 +1107,69 @@ module Tesserula
           @cursor.x = x + w
         end
         break_cluster
+      end
+
+      # Whether the *w* x *h* cells at column *x* of the cursor's row already
+      # hold the cells *px*, *py* on of the block of *text* *block*: a piece
+      # drawn again replaces them as they are.
+      private def same_piece?(text : String, block : MultiCell, x : Int32, w : Int32, h : Int32, px : Int32,
+                              py : Int32) : Bool
+        h.times do |dy|
+          r = ref(@cursor.y + dy)
+          w.times do |dx|
+            m = r.page.multi(r.row, x + dx)
+            return false unless m && m.same_character?(block) && m.dx == px + dx && m.dy == py + dy
+            head = piece_head(r, x + dx) || return false
+            return false unless piece_text(*head) == text
+          end
+        end
+        true
+      end
+
+      # Blanks the characters with a cell among the *w* x *h* cells at column
+      # *x* of the cursor's row, whole.
+      private def erase_pieces(x : Int32, w : Int32, h : Int32) : Nil
+        h.times do |dy|
+          r = ref(@cursor.y + dy)
+          w.times { |dx| erase_character(r, x + dx) }
+        end
+      end
+
+      # Blanks the character with a cell at *x* of *r*: the cells of its block
+      # that hold its cells at their places in it.
+      private def erase_character(r : Ref, x : Int32) : Nil
+        return unless m = r.page.multi(r.row, x)
+        row = r
+        m.dy.times { row = @list.offset(row, -1) || return r.page.write(r.row, x, blank(r.page)) }
+        ox = x - m.dx
+        m.rows.times do |k|
+          (Math.max(ox, 0)...Math.min(ox + m.cols, cols)).each do |c|
+            o = row.page.multi(row.row, c)
+            row.page.write(row.row, c, blank(row.page)) if o && o.same_character?(m) && o.dx == c - ox && o.dy == k
+          end
+          row = @list.offset(row, 1) || break
+        end
+      end
+
+      # The head of the piece holding cell *x* of *r*: its row and column.
+      private def piece_head(r : Ref, x : Int32) : {Ref, Int32}?
+        return unless m = r.page.multi(r.row, x)
+        while !m.head? && m.dx > 0 && x > 0 && (left = r.page.multi(r.row, x - 1)) &&
+              left.same_character?(m) && left.dx == m.dx - 1 && left.dy == m.dy
+          x -= 1
+          m = left
+        end
+        while !m.head? && m.dy > 0 && (up = @list.offset(r, -1)) && (above = up.page.multi(up.row, x)) &&
+              above.same_character?(m) && above.dx == m.dx && above.dy == m.dy - 1
+          r = up
+          m = above
+        end
+        {r, x} if m.head?
+      end
+
+      # The text of the piece whose head is cell *x* of *r*.
+      private def piece_text(r : Ref, x : Int32) : String
+        r.page.cluster(r.row, x) || r[x].rune.unsafe_chr.to_s
       end
 
       # ---- reading

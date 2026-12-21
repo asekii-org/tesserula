@@ -98,7 +98,7 @@ module Tesserula
           cell = ref[x]
           next if cell.width.tail?
           if m = page.multi(ref.row, x)
-            sized_cell(ref, x, m) if m.origin? && m.dy == 0
+            sized_cell(ref, x, m) if m.head?
           elsif cell.width.head?
             blank_cell(ref, x) unless x == width - 1 && wide_wrap?(ref, after)
           elsif cell.blank?
@@ -228,8 +228,10 @@ module Tesserula
         @io << ":n=" << m.num << ":d=" << m.den unless m.den == 0
         @io << ":v=" << m.valign unless m.valign == 0
         @io << ":h=" << m.halign unless m.halign == 0
+        px, py, pc, pr = m.part
+        @io << ":x=" << px << ":y=" << py << ":c=" << pc << ":r=" << pr unless m.whole?
         @io << ';' << (page.cluster(ref.row, x) || cell.rune.unsafe_chr) << "\e\\"
-        advance(m.cols.to_i, ref)
+        advance(m.whole? ? m.cols.to_i : pc, ref)
       end
 
       # Erases the cell at *x* in its style's background.
@@ -297,7 +299,7 @@ module Tesserula
           x -= 1 if x > 0 && ref[x].width.tail?
           cell = ref[x]
           @x = -1
-          if (m = ref.page.multi(ref.row, x)) && m.origin?
+          if (m = ref.page.multi(ref.row, x)) && m.head?
             sized_cell(ref, x, m)
           elsif cell.blank? || cell.width.head? || ref.page.multi(ref.row, x)
             move(x)

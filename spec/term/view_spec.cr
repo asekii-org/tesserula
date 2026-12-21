@@ -395,6 +395,17 @@ describe Terminal::View do
     other.closed?.should be_false
   end
 
+  it "draws pieces of sized text, cut to their cells" do
+    surface = Grid::Surface.new(10, 3)
+    view = Terminal::View.new(surface.root)
+    term = view.terminal
+    term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1})
+    term.write_sized("B", scale: 2, width: 1)
+    frame(surface)
+    surface.root.canvas.blocks.map { |b| {b.x, b.y, b.cols, b.rows, b.text, b.part, b.top} }
+      .should eq [{0, -1, 2, 2, "A", {0, 1, 2, 1}, 0}, {2, 0, 2, 2, "B", nil, 0}]
+  end
+
   it "draws double size rows" do
     surface = Grid::Surface.new(10, 2)
     view = Terminal::View.new(surface.root)

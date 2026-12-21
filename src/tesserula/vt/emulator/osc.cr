@@ -85,8 +85,20 @@ class Tesserula::VT::Emulator
       key, _, value = pair.partition('=')
       value.to_i?.try { |number| keys[key] = number }
     end
-    @terminal.write_sized(text.scrub, scale: keys["s"]? || 1, width: keys["w"]? || 0,
-      fraction: {keys["n"]? || 0, keys["d"]? || 0}, valign: align(keys["v"]?), halign: align(keys["h"]?))
+    scale = keys["s"]? || 1
+    width = keys["w"]? || 0
+    part = nil
+    if {"x", "y", "c", "r"}.any? { |key| keys[key]? }
+      return unless 1 <= scale <= 7 && 1 <= width <= 7 && {"x", "y", "c", "r"}.all? { |key| (keys[key]? || 0) >= 0 }
+      x, y = keys["x"]? || 0, keys["y"]? || 0
+      return unless 0 <= x < scale * width && 0 <= y < scale
+      c = keys["c"]?.try { |n| n > 0 ? n : nil } || scale * width - x
+      r = keys["r"]?.try { |n| n > 0 ? n : nil } || scale - y
+      return unless c > 0 && r > 0 && x + c <= scale * width && y + r <= scale
+      part = {x, y, c, r}
+    end
+    @terminal.write_sized(text.scrub, scale: scale, width: width, fraction: {keys["n"]? || 0, keys["d"]? || 0},
+      valign: align(keys["v"]?), halign: align(keys["h"]?), part: part)
   end
 
   private def align(value : Int32?) : Terminal::Align

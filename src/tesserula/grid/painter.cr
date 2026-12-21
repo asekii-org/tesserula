@@ -120,7 +120,7 @@ module Tesserula::Grid
       return if w <= 0 || h <= 0 || text.empty?
       return unless x >= 0 && y >= 0 && x + w <= width && y + h <= height
       fill(x, y, w, h, ' ', style, tag)
-      @canvas.blocks.reject! { |b| b.x < x + w && x < b.x + b.cols && b.y < y + h && y < b.y + b.rows }
+      @canvas.blocks.reject!(&.overlaps?(x, y, w, h))
       @canvas.blocks << BigText.new(x, y, w, h, text, scale, @styles.intern(style), halign, valign)
     end
 

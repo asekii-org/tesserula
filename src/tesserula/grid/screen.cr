@@ -150,10 +150,11 @@ module Tesserula::Grid
       canvas.blocks.each do |b|
         bx = b.x - dx
         by = b.y - dy
-        next if bx < x0 || bx + b.cols > x1 || by + b.rows <= y0 || by >= y1
+        left, top, right, bottom = b.drawn
+        next if left - dx < x0 || right - dx > x1 || bottom - dy <= y0 || top - dy >= y1
         l = @looks[b.style]
         block = Render::Block.new(bx, by, b.cols, b.rows, b.text, b.scale, l.attr, l.fg, l.ul, l.overline,
-          align(b.halign), align(b.valign))
+          align(b.halign), align(b.valign), b.part)
         @bigs << Big.new(block, y0, y1, idx)
       end
       canvas.pictures.each do |p|
@@ -176,11 +177,11 @@ module Tesserula::Grid
     # Whether a region drawn later covers a cell of *big* that its own region
     # shows: a big text is drawn whole, or not at all.
     private def covered?(big : Big) : Bool
-      b = big.block
-      y0 = Math.max(b.y, big.top)
-      y1 = Math.min(b.y + b.rows, big.bottom)
-      x0 = Math.max(b.x, 0)
-      x1 = Math.min(b.x + b.cols, @cols)
+      left, top, right, bottom = big.block.drawn
+      y0 = Math.max(top, big.top)
+      y1 = Math.min(bottom, big.bottom)
+      x0 = Math.max(left, 0)
+      x1 = Math.min(right, @cols)
       (y0...y1).any? { |y| (x0...x1).any? { |x| @owners[y * @cols + x] != big.owner } }
     end
 

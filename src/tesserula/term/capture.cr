@@ -43,9 +43,7 @@ module Tesserula
       row_width(ref).times do |x|
         cell = ref[x]
         next if cell.width.tail?
-        if m = page.multi(ref.row, x)
-          next unless m.origin?
-        end
+        next unless page.text_head?(ref.row, x)
         s = page.styles[cell.style]
         l = cell.link == 0 ? nil : page.links[cell.link]
         if !open || s != style || l != link

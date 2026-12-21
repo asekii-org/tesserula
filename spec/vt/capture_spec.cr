@@ -73,6 +73,13 @@ describe "captures" do
     t.capture.should contain "\e]133;A\e\\"
   end
 
+  it "round trips pieces of sized text" do
+    t = term(10, 4)
+    t.feed("\e]66;s=2:w=1:y=1:r=1;A\a-\e]66;s=3:w=1:x=1:c=2:y=1;B\a\r\n\e]66;w=2:c=1;猫\a")
+    round_trip(t)
+    t.capture.should contain "x=0:y=1:c=2:r=1;A"
+  end
+
   it "round trips a wide character wrapping from the last column" do
     t = term(5, 2)
     t.feed("abcd世x")

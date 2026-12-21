@@ -63,6 +63,27 @@ describe Terminal do
       term.text.should eq "abcdef"
     end
 
+    it "draws pieces of scaled characters" do
+      term = Terminal.new(6, 3)
+      term.write_sized("A", scale: 2, width: 1, part: {0, 0, 2, 1})
+      term.move_to(0, 1)
+      term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1})
+      term.text.should eq "A"
+      [{0, 0}, {1, 0}, {0, 1}, {1, 1}].map { |(x, y)| m = term.cell(x, y).multicell.not_nil!; {m.dx, m.dy} }
+        .should eq [{0, 0}, {1, 0}, {0, 1}, {1, 1}]
+      # The same piece drawn again changes nothing; another one erases the
+      # character it covers, whole.
+      term.move_to(0, 1)
+      term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1})
+      term.cell(0, 0).multicell.should_not be_nil
+      term.move_to(1, 1)
+      term.write_sized("B", scale: 2, width: 1, part: {1, 1, 1, 1})
+      term.cell(0, 0).multicell.should be_nil
+      term.cell(0, 1).multicell.should be_nil
+      term.cell(1, 1).multicell.not_nil!.part.should eq({1, 1, 1, 1})
+      term.text.should eq "\n B"
+    end
+
     it "returns the text of a range in #text" do
       term = Terminal.new(4, 3)
       term.write("0\nabcdef\ngh")

@@ -304,6 +304,19 @@ module Tesserula
         @multis[base(r) + c]? if self[r, c].multi?
       end
 
+      # Whether the cell at *r*, *c* holds the text of its character: the
+      # head of a piece not joined to another of the same character left of
+      # it or above it (in this page) as in its block.
+      def text_head?(r : Int32, c : Int32) : Bool
+        return true unless m = multi(r, c)
+        return false unless m.head?
+        return true if m.origin?
+        left = c > 0 ? multi(r, c - 1) : nil
+        return false if left && left.same_character?(m) && left.dx == m.dx - 1 && left.dy == m.dy
+        up = r > 0 ? multi(r - 1, c) : nil
+        !(up && up.same_character?(m) && up.dx == m.dx && up.dy == m.dy - 1)
+      end
+
       # Puts the cell at *r*, *c* in a text sizing block at place *m*.
       def set_multi(r : Int32, c : Int32, m : MultiCell) : Nil
         thaw

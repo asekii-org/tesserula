@@ -48,6 +48,25 @@ describe "rendering" do
     lit = 0
     (w * h).times { |i| lit += 1 if px[i * 4 + 1] > 128 }
     lit.should be > 10
+
+    # A piece of a block draws only its cells.
+    blank = Slice(Render::Ink).new(cols) { Render::Ink.new }
+    piece = Render::Block.new(0, 0, 4, 2, "WW", 2.0, fg: 0xffffffff_u32, part: {0, 0, 2, 2})
+    builder.build_row(0, blank, [piece])
+    builder.build_row(1, blank, [piece])
+    frame = scene.damage.finish
+    gpu.render(scene, [] of Render::ImageView, cache, [] of Render::Fill, {0xff201010_u32, 1.0}, false, frame || [scene.damage.bounds],
+      [scene.damage.bounds], false, false)
+    px = target.read_rgba
+    inside = outside = 0
+    h.times do |yy|
+      w.times do |xx|
+        next unless px[(yy * w + xx) * 4 + 1] > 128
+        xx < 2 * scene.cw ? (inside += 1) : (outside += 1)
+      end
+    end
+    inside.should be > 10
+    outside.should eq 0
     builder.close
     gpu.close
     shared.release(cache)

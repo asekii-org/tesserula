@@ -68,15 +68,28 @@ module Tesserula
     # numerator below denominator) scales the font further inside the
     # block, aligned by *valign* and *halign*. The cursor moves past the
     # block; at the right margin it wraps first.
+    #
+    # *part* {column, row, columns, rows} draws only that rectangle of the
+    # block, at the cursor, which moves *columns* right; it needs a *width*
+    # and must lie inside the block of `*scale* * *width*` x *scale* cells.
+    # Pieces of one character next to each other as in its block show it
+    # whole; drawing a piece erases the characters it covers, unless it is
+    # the same piece drawn again.
+    #
+    # ```
+    # term.write_sized("A", scale: 2, width: 1, part: {0, 1, 2, 1}) # the bottom half
+    # ```
     def write_sized(text : String, *, scale : Int32 = 1, width : Int32 = 0, fraction : {Int32, Int32}? = nil,
-                    valign : Align = Align::Start, halign : Align = Align::Start) : Nil
+                    valign : Align = Align::Start, halign : Align = Align::Start,
+                    part : {Int32, Int32, Int32, Int32}? = nil) : Nil
       return if text.empty?
+      return if part && width <= 0
       num, den = fraction || {0, 0}
       num = num.clamp(0, 15)
       den = den.clamp(0, 15)
       num = den = 0 if num >= den
       @screen.print_sized(text, MultiCell.new(scale: scale.clamp(1, 7).to_u8, width: width.clamp(0, 7).to_u8,
-        num: num.to_u8, den: den.to_u8, valign: valign.value, halign: halign.value))
+        num: num.to_u8, den: den.to_u8, valign: valign.value, halign: halign.value), part)
       touch
     end
 

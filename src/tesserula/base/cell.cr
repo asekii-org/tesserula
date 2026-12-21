@@ -120,12 +120,44 @@ module Tesserula
   # of *cols* x *scale* cells, aligned in it by *valign* (top, bottom,
   # centered) and *halign* (left, right, centered). *width* is the
   # requested width (0: from the text); *dx*, *dy* are the cell's place
-  # in the block. The block's top left cell holds the text.
+  # in the block.
+  #
+  # A character can be drawn in pieces, each a rectangle of its block
+  # (OSC 66 `x`, `y`, `c`, `r`). A piece's top left cell, its head, holds
+  # the text, and *part_cols* x *part_rows* its size (0: to the block's
+  # edge); a whole character is the piece whose head is the block's top
+  # left cell.
   record MultiCell, scale : UInt8 = 1_u8, width : UInt8 = 0_u8, num : UInt8 = 0_u8, den : UInt8 = 0_u8,
-    valign : UInt8 = 0_u8, halign : UInt8 = 0_u8, cols : UInt8 = 1_u8, dx : UInt8 = 0_u8, dy : UInt8 = 0_u8 do
+    valign : UInt8 = 0_u8, halign : UInt8 = 0_u8, cols : UInt8 = 1_u8, dx : UInt8 = 0_u8, dy : UInt8 = 0_u8,
+    part_cols : UInt8 = 0_u8, part_rows : UInt8 = 0_u8 do
     # Whether this is the block's top left cell.
     def origin? : Bool
       dx == 0 && dy == 0
+    end
+
+    # Whether this cell is the head of a piece: it holds the text.
+    def head? : Bool
+      origin? || part_cols > 0
+    end
+
+    # The piece a head starts, in cells of the block: column, row, columns
+    # and rows.
+    def part : {Int32, Int32, Int32, Int32}
+      w = part_cols > 0 ? part_cols.to_i32 : cols.to_i32 - dx
+      h = part_rows > 0 ? part_rows.to_i32 : rows - dy
+      {dx.to_i32, dy.to_i32, w, h}
+    end
+
+    # Whether this is the whole character's head, not a piece's.
+    def whole? : Bool
+      origin? && (part_cols == 0 || part_cols == cols) && (part_rows == 0 || part_rows == scale)
+    end
+
+    # Whether *other* is a cell of the same character: the same block and
+    # sizes, anywhere in it.
+    def same_character?(other : MultiCell) : Bool
+      {scale, width, num, den, valign, halign, cols} ==
+        {other.scale, other.width, other.num, other.den, other.valign, other.halign, other.cols}
     end
 
     # Rows of the block.

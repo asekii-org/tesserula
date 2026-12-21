@@ -26,7 +26,16 @@ module Tesserula::Render
   # centered) and shrunk to fit. *attr* gives the style and decorations.
   record Block, x : Int32, y : Int32, cols : Int32, rows : Int32, text : String, scale : Float64,
     attr : Attr = Attr::None, fg : UInt32 = 0xffffffff_u32, ul : UInt32 = 0_u32, overline : Bool = false,
-    halign : UInt8 = 0_u8, valign : UInt8 = 0_u8
+    halign : UInt8 = 0_u8, valign : UInt8 = 0_u8, part : {Int32, Int32, Int32, Int32}? = nil do
+    # The cells drawn, as `Grid::BigText#drawn`.
+    def drawn : {Int32, Int32, Int32, Int32}
+      if p = part
+        {x + p[0], y + p[1], x + p[0] + p[2], y + p[1] + p[3]}
+      else
+        {x, y, x + cols, y + rows}
+      end
+    end
+  end
 
   # :nodoc:
   # How a `RowBuilder` draws: *boxdraw* draws box drawing, block and
@@ -85,6 +94,7 @@ module Tesserula::Render
       @scene.rows[y].clear
       @scene.text[y].clear
       @scene.clipped[y].clear
+      @scene.clip_x[y].clear
       @scene.changed = true
       @reach_top = Int32::MAX
       @reach_bot = Int32::MIN
@@ -102,7 +112,7 @@ module Tesserula::Render
       build_text(y, cols)
       build_decorations(y, cols)
       lay = @lay
-      blocks.each { |b| emit_block(y, b) if b.y <= y < b.y + b.rows }
+      blocks.each { |b| emit_block(y, b) if b.drawn[1] <= y < b.drawn[3] }
       @lay = lay
       @scene.volatile[y] = volatile
       @scene.measure_row(y, @reach_top <= @reach_bot ? {@reach_top, @reach_bot} : nil)
@@ -224,6 +234,7 @@ module Tesserula::Render
     private def add_text(y : Int32, i : Instance, top : Int32, bot : Int32) : Nil
       if @lay.clip
         @scene.clipped[y] << i
+        @scene.clip_x[y] << {@lay.clip_left, @lay.clip_right}
       else
         @scene.text[y] << i
         @reach_top = Math.min(@reach_top, top)
@@ -292,6 +303,8 @@ module Tesserula::Render
     # Adds the quad of *ag* at *x0*, *y0* to row *y*, cut to the layout's
     # clip band.
     private def push(y : Int32, x0 : Int32, y0 : Int32, ag : AtlasGlyph, fg : UInt32, flags : UInt32) : Nil
+      ax = ag.x.to_i32
+      aw = ag.w.to_i32
       ay = ag.y.to_i32
       ah = ag.h.to_i32
       lay = @lay
@@ -302,9 +315,16 @@ module Tesserula::Render
           y0 += cut
         end
         ah = Math.min(ah, lay.clip_bot - y0)
-        return if ah <= 0
+        if (cut = lay.clip_left.to_i64 - x0) > 0
+          cut = Math.min(cut, aw.to_i64).to_i32
+          ax += cut
+          aw -= cut
+          x0 += cut
+        end
+        aw = Math.min(aw.to_i64, lay.clip_right.to_i64 - x0).to_i32
+        return if ah <= 0 || aw <= 0
       end
-      @scene.rows[y] << Quad.new(x0.to_i16!, y0.to_i16!, ag.x, ay.to_u16!, ag.w, ah.to_u16!, fg, flags)
+      @scene.rows[y] << Quad.new(x0.to_i16!, y0.to_i16!, ax.to_u16!, ay.to_u16!, aw.to_u16!, ah.to_u16!, fg, flags)
     end
 
     # Slug's glyph *ol*, *k* times its size, with its pen at *x*, *baseline* in
@@ -417,7 +437,10 @@ module Tesserula::Render
       sc *= aw / natural if natural > aw
 
       band = y * @scene.ch
-      @lay = Layout.new(ax, aw, ay, ah, (@fonts.metrics.ascent * sc).round.to_i32, sc, sc, true, band, band + @scene.ch)
+      x0, _, x1, _ = b.drawn
+      cl, cr = b.part ? {x0 * @scene.cw, x1 * @scene.cw} : {Int32::MIN, Int32::MAX}
+      @lay = Layout.new(ax, aw, ay, ah, (@fonts.metrics.ascent * sc).round.to_i32, sc, sc, true, band, band + @scene.ch,
+        cl, cr)
       pen = ax.to_f
       runs.each do |(f, sg)|
         adv = sg.x_advance * sc
@@ -426,7 +449,7 @@ module Tesserula::Render
       end
 
       @lay = Layout.new(left, @scene.cw, top, bh, 0, 1.0, b.rows.to_f, true, band, band + @scene.ch)
-      decorate(0, b.cols, y, b.attr, b.fg, b.ul, b.overline)
+      decorate(x0 - b.x, x1 - x0, y, b.attr, b.fg, b.ul, b.overline)
     end
 
     private def block_runs(text : String, style : Font::Style) : Array({Int32, Font::ShapedGlyph})

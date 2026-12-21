@@ -9,9 +9,30 @@ module Tesserula::Grid
 
   # :nodoc:
   # Text drawn larger than the cells in the block of *cols* x *rows* cells
-  # at *x*, *y*.
+  # at *x*, *y*; with *part* {column, row, columns, rows} only that
+  # rectangle of the block.
   record BigText, x : Int32, y : Int32, cols : Int32, rows : Int32, text : String, scale : Float64, style : UInt16,
-    halign : Align, valign : Align
+    halign : Align, valign : Align, part : {Int32, Int32, Int32, Int32}? = nil do
+    # The cells drawn: left and top column and row, right and bottom ones
+    # past them.
+    def drawn : {Int32, Int32, Int32, Int32}
+      if p = part
+        {x + p[0], y + p[1], x + p[0] + p[2], y + p[1] + p[3]}
+      else
+        {x, y, x + cols, y + rows}
+      end
+    end
+
+    # The row the drawn cells start at.
+    def top : Int32
+      drawn[1]
+    end
+
+    def overlaps?(x : Int32, y : Int32, w : Int32, h : Int32) : Bool
+      x0, y0, x1, y1 = drawn
+      x0 < x + w && x < x1 && y0 < y + h && y < y1
+    end
+  end
 
   # :nodoc:
   # An image fit into the block of *cols* x *rows* cells at *x*, *y*.
@@ -65,7 +86,7 @@ module Tesserula::Grid
       @cells = fresh
       @cols = cols
       @rows = rows
-      @blocks.reject! { |b| b.x + b.cols > cols || b.y + b.rows > rows }
+      @blocks.reject! { |b| b.drawn[2] > cols || b.drawn[3] > rows }
       @pictures.reject! { |p| p.x + p.cols > cols || p.y + p.rows > rows }
       @shifts.reject! { |s| s.x + s.w > cols || s.y + s.h > rows }
     end

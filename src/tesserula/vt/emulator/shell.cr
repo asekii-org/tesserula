@@ -126,7 +126,7 @@ class Tesserula::VT::Emulator
         end
         found = true
         col += if m = cell.multicell
-                 Math.max(m.cols - m.dx, 1)
+                 Math.max(m.part[2], 1)
                else
                  cell.attr.wide? ? 2 : 1
                end
