@@ -78,8 +78,7 @@ module Tesserula::VT
         end
       end
       @program.on_output do |bytes|
-        sync_window
-        @emulator.feed(bytes)
+        feed(bytes)
         watch_hold
         watch_transfer
       end
@@ -91,6 +90,7 @@ module Tesserula::VT
         @emulator.file_transfer.try(&.close)
         end_tmux
       end
+      @emulator.focused = @view.region.focused? && surface.active?
       listen
       @on_theme = surface.on_theme { surface.after_frame { @emulator.color_scheme_changed unless @closed } }
     end
@@ -182,11 +182,17 @@ module Tesserula::VT
       !@remote_input.nil?
     end
 
+    # Feeds *data* to the emulator as the program's output, with what it
+    # reports of the window brought up to date first.
+    def feed(data : Bytes | String) : Nil
+      sync_window
+      @emulator.feed(data)
+    end
+
     # Feeds *data*, which the mirrored program wrote, to the emulator.
     def receive(data : Bytes | String) : Nil
       @receiving = true
-      sync_window
-      @emulator.feed(data)
+      feed(data)
     ensure
       @receiving = false
       @compact_timer ||= surface.after(COMPACT_MS) do
@@ -267,6 +273,7 @@ module Tesserula::VT
     # Follows the view to its new region.
     private def follow_view : Nil
       return if @closed
+      @emulator.focused = @view.region.focused? && surface.active?
       listen
       return unless (panes = @tmux_panes) && (session = @emulator.tmux)
       panes.close

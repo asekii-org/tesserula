@@ -189,6 +189,15 @@ describe Tesserula::VT::Runner do
     sent.should eq ["\e[O"]
   end
 
+  it "brings the window's state up to date before what it is fed" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    surface.suspended = true
+    runner.feed("\e[11t")
+    sent.should eq ["\e[2t"]
+  end
+
   it "reports whether the window is iconified and the screen's size" do
     surface = Tesserula::Grid::Surface.new(20, 6)
     runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
