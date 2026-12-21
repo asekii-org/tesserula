@@ -103,6 +103,45 @@ describe VT::Emulator do
       t.feed("\e_Ga=t,f=24,s=1,v=1,i=1,q=2;#{rgb(1, 1)}\e\\\ec")
       t.kitty_image(1).should be_nil
     end
+
+    it "draws indexed images in the terminal's colors, again when they change" do
+      t = term(20, 10)
+      t.colors[1] = "#ff0000"
+      t.colors.background = "#000010"
+      data = Base64.strict_encode(Bytes[1, 255, 248, 128])
+      reply(t, "\e_Ga=T,f=16,s=2,v=1,i=7;#{data}\e\\").should eq "\e_Gi=7;OK\e\\"
+      image = t.placements.first.image
+      image.pixels.should eq Bytes[255, 0, 0, 255, 0, 0, 16, 128]
+      t.colors[1] = "#00ff00"
+      image.pixels[0, 4].should eq Bytes[0, 255, 0, 255]
+      reply(t, "\e_Ga=T,f=8,s=2,v=1,i=8;#{Base64.strict_encode(Bytes[249, 1])}\e\\")
+      t.placements.last.image.pixels[7].should eq 255
+      frame = Base64.strict_encode(Bytes.new(8, 1_u8))
+      reply(t, "\e_Ga=f,i=7,s=2,v=1,f=32;#{frame}\e\\").should eq "\e_Gi=7;EINVAL:indexed images have no animation\e\\"
+      reply(t, "\e_Ga=q,i=9,f=8,s=2,v=1;#{Base64.strict_encode(Bytes[1, 1])}\e\\").should eq "\e_Gi=9;OK\e\\"
+      reply(t, "\e_Ga=q,i=9,f=16,s=2,v=1;#{Base64.strict_encode(Bytes[1, 1])}\e\\").should eq "\e_Gi=9;ENODATA:too little data\e\\"
+    end
+
+    it "sends the data of images only to programs given the read token" do
+      t = term(20, 10)
+      reply(t, "\e_Ga=t,f=24,s=1,v=1,i=5,I=3;#{Base64.strict_encode(Bytes[1, 2, 3])}\e\\")
+      reply(t, "\e_Ga=r,i=5;#{Base64.strict_encode(Bytes[1])}\e\\").should eq "\e_Gi=5;EPERM:no read token\e\\"
+      t.give_read_token
+      token = String.new(t.take_output).match!(/\e_Ga=r;([^\e]+)\e\\/)[1]
+      reply(t, "\e_Ga=r,i=5;#{token}\e\\").should eq "\e_Gi=5,r=1,f=32,s=1,v=1,m=0;#{Base64.strict_encode(Bytes[1, 2, 3, 255])}\e\\"
+      reply(t, "\e_Ga=r,I=3,q=1;#{token}\e\\").should start_with "\e_Gi=5,I=3,r=1,"
+      reply(t, "\e_Ga=r,i=5,r=2;#{token}\e\\").should eq "\e_Gi=5;ENOENT:no frame 2\e\\"
+      reply(t, "\e_Ga=r,i=6,q=2;#{token}\e\\").should eq ""
+      reply(t, "\e_Ga=T,f=8,s=2,v=1,i=8;#{Base64.strict_encode(Bytes[249, 1])}\e\\")
+      reply(t, "\e_Ga=r,i=8;#{token}\e\\").should eq "\e_Gi=8,r=1,f=8,s=2,v=1,m=0;#{Base64.strict_encode(Bytes[249, 1])}\e\\"
+      big = Bytes.new(4000 * 4, 7_u8)
+      reply(t, "\e_Ga=t,f=32,s=4000,v=1,i=10;#{Base64.strict_encode(big)}\e\\")
+      chunks = reply(t, "\e_Ga=r,i=10;#{token}\e\\").split("\e\\").reject(&.empty?)
+      chunks.size.should eq 6
+      chunks[1].should start_with "\e_Gi=10,m=1;"
+      chunks[5].should start_with "\e_Gi=10,m=0;"
+      Base64.decode(chunks.join(&.split(';', 2)[1])).should eq big
+    end
   end
 
   describe "kitty graphics unicode placeholders" do

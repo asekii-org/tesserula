@@ -174,6 +174,8 @@ describe VT::Emulator do
       reply(t, "\e_Ga=q,i=31,e=a,s=3,v=1\e\\").should eq "\e_Gi=31,e=a,s=3,v=1;OK\e\\"
       reply(t, "\e_Ga=q,i=31,e=c,C=1\e\\").should eq "\e_Gi=31,e=c,C=1;OK\e\\"
       reply(t, "\e_Ga=q,i=31,e=T,C=2\e\\").should eq "\e_Gi=31,e=T;OK\e\\"
+      reply(t, "\e_Ga=q,i=31,e=T,f=16,P=2,Q=3,H=1,V=-1\e\\").should eq "\e_Gi=31,e=T,f=16,P=2,Q=3,H=1,V=-1;OK\e\\"
+      reply(t, "\e_Ga=q,i=31,e=r,r=2\e\\").should eq "\e_Gi=31,e=r,r=2;OK\e\\"
       reply(t, "\e_Ga=q,i=31,e=Z\e\\").should eq "\e_Gi=31;OK\e\\"
       reply(t, "\e_Ga=q,i=31,e=f,q=1\e\\").should eq ""
     end

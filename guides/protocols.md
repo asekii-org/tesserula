@@ -29,7 +29,7 @@ from 1, row first. Each guide lists the sequences, their form and the call.
 | [Window and bell](protocols/window.md)                   | XTWINOPS, DECSLPP, DECSCPP, DECCOLM, DECSNLS, DECLL, DECSWBV, DECSMBV, BEL |
 | [Hyperlinks](protocols/hyperlinks.md)                    | OSC 8, 5525                                                   |
 | [Sized text](protocols/sized_text.md)                    | OSC 66                                                        |
-| [Images](protocols/images.md)                            | kitty graphics (ids, placements, virtual placements), sixel, OSC 1337 `File` |
+| [Images](protocols/images.md)                            | kitty graphics (ids, placements, virtual placements, indexed colors, reading), sixel, OSC 1337 `File` |
 | [Glyphs](protocols/glyphs.md)                            | glyph protocol (APC 25a1), DECDLD                             |
 | [Smooth scrolling](protocols/smooth_scrolling.md)        | OSC 2254                                                      |
 | [Clipboard](protocols/clipboard.md)                      | OSC 52, 5522                                                  |

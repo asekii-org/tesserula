@@ -131,10 +131,13 @@ class Tesserula::VT::Emulator
   private DEFAULT_GAP = 40
 
   private FEATURE_KEYS = {
-    't' => "tofsvSO", 'T' => "tofsvSOpxywhXYcrCUz", 'q' => "tofsvSO",
-    'f' => "tofsvSOxycrzXY", 'p' => "pxywhXYcrCUz", 'd' => "dpxyz",
-    'a' => "svrcz", 'c' => "rcxywhXYC",
+    't' => "tofsvSO", 'T' => "tofsvSOpxywhXYcrCUzPQHV", 'q' => "tofsvSO",
+    'f' => "tofsvSOxycrzXY", 'p' => "pxywhXYcrCUzPQHV", 'd' => "dpxyz",
+    'a' => "svrcz", 'c' => "rcxywhXYC", 'r' => "r",
   }
+
+  # The most encoded bytes in a chunk of a reply to the read action.
+  private READ_CHUNK = 4096
 
   private FEATURE_ONES = {'C', 'U', 'X'}
 
@@ -143,12 +146,22 @@ class Tesserula::VT::Emulator
   @kitty_data = IO::Memory.new
   @next_image_id = FIRST_IMAGE_ID
   @placeholder : PendingPlaceholder? = nil
+  @read_token : Bytes? = nil
   @last_placeholder : LastPlaceholder? = nil
 
   # Returns the image a program sent with id *id* (kitty graphics), nil when
   # there is none.
   def kitty_image(id : Int) : Terminal::Image?
     @terminal.image_store[id.to_u32]?
+  end
+
+  # Gives the program a new token to read the data of the images it shows
+  # with (kitty graphics `a=r`), replacing the last; give one only to
+  # programs you trust, such as a pager of the scrollback.
+  def give_read_token : Nil
+    token = Random::Secure.random_bytes(24)
+    @read_token = token
+    @output << "\e_Ga=r;" << Base64.strict_encode(token) << "\e\\"
   end
 
   # :nodoc:
@@ -189,6 +202,7 @@ class Tesserula::VT::Emulator
     when 'f'      then load_frame(cmd, payload)
     when 'a'      then control_animation(cmd)
     when 'c'      then compose_frames(cmd)
+    when 'r'      then read_image(cmd, payload)
     else               raise GraphicsError.new("EINVAL", "unknown action #{cmd.char('a')}")
     end
   end
@@ -196,9 +210,11 @@ class Tesserula::VT::Emulator
   private def transmit(cmd : GraphicsCommand, payload : Bytes) : Nil
     data = load_image_data(cmd, payload)
     data = inflate(data) if cmd.has?('o')
-    w, h, pixels = decode_pixels(cmd, data)
+    made = indexed_image(cmd, data) || begin
+      w, h, pixels = decode_pixels(cmd, data)
+      Terminal::Image.new(w, h, pixels)
+    end
     return graphics_reply(cmd, "OK") if cmd.char('a') == 'q'
-    made = Terminal::Image.new(w, h, pixels)
     if cmd.char('a') == 'T' && cmd.uint('K') & K_ANONYMOUS != 0
       return put(cmd, KittyImage.new(0, made))
     end
@@ -280,6 +296,19 @@ class Tesserula::VT::Emulator
     end
   rescue Compress::Zlib::Error | Compress::Deflate::Error
     raise GraphicsError.new("EINVAL", "bad zlib data")
+  end
+
+  # The image of palette indices *data* holds in format `f` 8 or 16, nil in
+  # other formats.
+  private def indexed_image(cmd : GraphicsCommand, data : Bytes) : Terminal::Image?
+    f = cmd.uint('f')
+    return unless f.in?(8, 16)
+    w = cmd.uint('s').to_i64
+    h = cmd.uint('v').to_i64
+    raise GraphicsError.new("EINVAL", "no size given") unless w > 0 && h > 0
+    raise GraphicsError.new("EINVAL", "image too large") if w * h * 4 > GRAPHICS_LIMIT
+    raise GraphicsError.new("ENODATA", "too little data") if data.size < w * h * (f // 8)
+    Terminal::Image.indexed(w.to_i, h.to_i, data, alpha: f == 16)
   end
 
   # Width, height and RGBA pixels of *data* in format `f`.
@@ -484,9 +513,9 @@ class Tesserula::VT::Emulator
           @output << ',' << k << '=' << cmd.char(k)
         when 'f'
           f = cmd.uint('f')
-          @output << ",f=" << f if f.in?(24, 32, 100)
-        when 'z'
-          @output << ",z=" << cmd.int('z') if cmd.int('z') != 0
+          @output << ",f=" << f if f.in?(8, 16, 24, 32, 100)
+        when 'z', 'H', 'V'
+          @output << ',' << k << '=' << cmd.int(k) if cmd.int(k) != 0
         when 's'
           s = cmd.uint('s')
           @output << ",s=" << s if s != 0 && (action != 'a' || s <= 3)
@@ -506,7 +535,42 @@ class Tesserula::VT::Emulator
     unless cmd.has?('i') || cmd.has?('I')
       raise GraphicsError.new("EINVAL", "no image id or number")
     end
-    named_image(cmd) || raise GraphicsError.new("ENOENT", "no such image")
+    kitty = named_image(cmd) || raise GraphicsError.new("ENOENT", "no such image")
+    raise GraphicsError.new("EINVAL", "indexed images have no animation") if kitty.image.indexes
+    kitty
+  end
+
+  # Replies to the read action with the data of a frame, in chunks.
+  private def read_image(cmd : GraphicsCommand, payload : Bytes) : Nil
+    given = Base64.decode(String.new(payload)) rescue Bytes.empty
+    token = @read_token
+    raise GraphicsError.new("EPERM", "no read token") unless token && token == given
+    kitty = named_image(cmd) || raise GraphicsError.new("ENOENT", "no such image")
+    image = kitty.image
+    frame = cmd.has?('r') && cmd.uint('r') > 0 ? cmd.uint('r').to_i64 : image.current.to_i64 + 1
+    raise GraphicsError.new("ENOENT", "no frame #{frame}") unless frame <= image.frame_count
+    format, data = read_data(image, frame.to_i32 - 1)
+    encoded = Base64.strict_encode(data)
+    at = 0
+    loop do
+      chunk = encoded[at, READ_CHUNK]
+      at += chunk.bytesize
+      @output << "\e_Gi=" << kitty.id
+      @output << ",I=" << cmd.uint('I') if cmd.has?('I') && !cmd.has?('i')
+      if at == chunk.bytesize
+        @output << ",r=" << frame << ",f=" << format << ",s=" << image.width << ",v=" << image.height
+      end
+      @output << ",m=" << (at < encoded.bytesize ? 1 : 0) << ';' << chunk << "\e\\"
+      break unless at < encoded.bytesize
+    end
+  end
+
+  # The format and data of frame *index* of *image* as the read action sends
+  # them.
+  private def read_data(image : Terminal::Image, index : Int32) : {Int32, Bytes}
+    return {32, image.frame(index)} unless index == 0 && (pairs = image.indexes)
+    return {16, pairs} if image.indexed_alpha?
+    {8, Bytes.new(pairs.size // 2) { |i| pairs[i * 2] }}
   end
 
   private def load_frame(cmd : GraphicsCommand, payload : Bytes) : Nil

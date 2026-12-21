@@ -156,6 +156,17 @@ describe "captures" do
         {a.frame_count, a.frame(1), a.gap(1), a.current, a.playback, a.loops})
     end
 
+    it "keeps the palette indices of indexed images" do
+      t = term(10, 4)
+      t.feed("\e_Ga=T,q=2,i=5,f=16,s=2,v=1;#{Base64.strict_encode(Bytes[1, 255, 249, 9])}\e\\")
+      t.feed("\e_Ga=t,q=2,i=6,f=8,s=1,v=1;#{Base64.strict_encode(Bytes[3])}\e\\")
+      copy = term(10, 4)
+      copy.feed(t.capture(images: true))
+      copy.terminal.image_store[5]?.not_nil!.indexes.should eq Bytes[1, 255, 249, 9]
+      copy.terminal.image_store[6]?.not_nil!.indexed_alpha?.should be_false
+      copy.capture(images: true).should eq t.capture(images: true)
+    end
+
     it "recreates the cells that show images placed virtually" do
       t = term(10, 4)
       t.terminal.image_store.store(9, image(16, 16))

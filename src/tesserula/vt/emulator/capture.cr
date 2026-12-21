@@ -143,10 +143,10 @@ class Tesserula::VT::Emulator
   private def capture_image(io : IO, id : UInt32, image : Terminal::Image, number : UInt32) : Nil
     keys = "a=t,q=2,i=#{id}"
     keys += ",I=#{number}" unless number == 0
-    capture_pixels(io, keys, image, image.frame(0)) { }
+    capture_pixels(io, keys, image, 0) { }
     (1...image.frame_count).each do |n|
       gap = image.gap(n)
-      capture_pixels(io, "a=f,q=2,i=#{id},X=1,z=#{gap > 0 ? gap : -1}", image, image.frame(n)) { }
+      capture_pixels(io, "a=f,q=2,i=#{id},X=1,z=#{gap > 0 ? gap : -1}", image, n) { }
     end
     io << "\e_Ga=a,q=2,i=" << id << ",r=1,z=" << image.gap(0) << "\e\\" if image.gap(0) > 0
     return if image.frame_count == 1 && image.playback.stopped? && image.loops == 0
@@ -172,7 +172,7 @@ class Tesserula::VT::Emulator
       capture_place(io, p)
       io << "\e\\"
     else
-      capture_pixels(io, "a=T,q=2,K=#{capture_flags(p, K_ANONYMOUS)}", p.image, p.image.frame(0)) do
+      capture_pixels(io, "a=T,q=2,K=#{capture_flags(p, K_ANONYMOUS)}", p.image, 0) do
         capture_place(io, p)
       end
     end
@@ -219,7 +219,10 @@ class Tesserula::VT::Emulator
 
   # Writes a command with *keys* that sends *pixels*, the size of *image*;
   # the block adds keys to the first chunk.
-  private def capture_pixels(io : IO, keys : String, image : Terminal::Image, pixels : Bytes, &) : Nil
+  # Writes frame *index* of *image*: the palette indices of an indexed image,
+  # else its pixels.
+  private def capture_pixels(io : IO, keys : String, image : Terminal::Image, index : Int32, &) : Nil
+    format, pixels = read_data(image, index)
     packed = IO::Memory.new
     Compress::Zlib::Writer.open(packed, Compress::Deflate::BEST_SPEED) { |z| z.write(pixels) }
     data = Base64.strict_encode(packed.to_slice)
@@ -231,7 +234,7 @@ class Tesserula::VT::Emulator
       more = at < data.bytesize
       io << "\e_G"
       if first
-        io << keys << ",f=32,o=z,s=" << image.width << ",v=" << image.height
+        io << keys << ",f=" << format << ",o=z,s=" << image.width << ",v=" << image.height
         yield
         first = false
       else

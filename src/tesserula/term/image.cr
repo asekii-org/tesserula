@@ -67,6 +67,72 @@ module Tesserula
         @frames << Frame.new(own(pixels), Math.max(gap, 0))
       end
 
+      # Returns an image of *width* x *height* pixels that are palette indices,
+      # one byte each, or two with *alpha*: the index, then its opacity.
+      # Terminals draw it in their colors and again when these change: 0-247
+      # the palette, 248 the default background, 249 the foreground, 250 and
+      # 251 the selection's background and text, 252 the cursor, 253 its text,
+      # 254 and 255 the foreground. It has one frame.
+      #
+      # ```
+      # stripes = Tesserula::Terminal::Image.indexed(2, 1, Bytes[1, 249])
+      # ```
+      def self.indexed(width : Int32, height : Int32, indexes : Bytes, *, alpha : Bool = false) : Image
+        count = width.to_i64 * height
+        raise ArgumentError.new("image size #{width}x#{height}") unless width > 0 && height > 0
+        raise ArgumentError.new("image too large") if count * 4 > MAX_BYTES
+        size = alpha ? 2 : 1
+        raise ArgumentError.new("image needs #{count * size} bytes") if indexes.size < count * size
+        pairs = Bytes.new(count.to_i32 * 2, 255_u8)
+        count.to_i32.times do |i|
+          pairs[i * 2] = indexes[i * size]
+          pairs[i * 2 + 1] = indexes[i * 2 + 1] if alpha
+        end
+        image = new(width, height, Bytes.new(count.to_i32 * 4))
+        image.indexes = pairs
+        image.indexed_alpha = alpha
+        image
+      end
+
+      # Returns the palette index and opacity of each pixel, two bytes each, of
+      # an image made by `.indexed`; nil for others.
+      getter indexes : Bytes? = nil
+
+      # :nodoc:
+      setter indexes : Bytes?
+      # :nodoc:
+      # Whether `.indexed` was given opacities.
+      property? indexed_alpha = false
+
+      # :nodoc:
+      # Draws the indices in *colors*.
+      def recolor(colors : Colors) : Nil
+        return unless pairs = @indexes
+        table = (0..255).map { |i| Image.index_rgb(colors, i) }
+        pixels = @frames[0].pixels
+        (pairs.size // 2).times do |i|
+          r, g, b = table[pairs[i * 2]]
+          pixels[i * 4] = r
+          pixels[i * 4 + 1] = g
+          pixels[i * 4 + 2] = b
+          pixels[i * 4 + 3] = pairs[i * 2 + 1]
+        end
+        redrawn(0)
+      end
+
+      # The color index *i* of an indexed image stands for in *colors*.
+      protected def self.index_rgb(colors : Colors, i : Int32) : Palette::RGB
+        case i
+        when 0..247 then colors[i]
+        when 248    then colors.background
+        when 250    then colors.selection_background || colors.foreground
+        when 251    then colors.selection_foreground || colors.background
+        when 252    then colors.cursor
+        when 253    then colors.cursor_text
+        else             colors.foreground
+        end
+      end
+
       # Returns an image of *width* x *height* opaque pixels from *pixels*,
       # three bytes each (red, green, blue).
       def self.rgb(width : Int32, height : Int32, pixels : Bytes) : Image

@@ -204,6 +204,7 @@ module Tesserula
     # Returns the colors changed from the theme's.
     getter colors : Colors do
       Colors.new do
+        @graphics.try &.recolor
         damage
         emit Event::ColorsChanged.new
       end

@@ -94,7 +94,8 @@ File.open("session.tvt") { |file| emulator.load(file) }
 - xterm: SGR with colors and underline styles, mouse tracking and encodings,
   bracketed paste, focus, titles, window operations, color queries, XTGETTCAP,
   XTVERSION, XTPUSHSGR, modifyOtherKeys
-- kitty: keyboard, graphics with animation and unicode placeholders, file
+- kitty: keyboard, graphics with animation, unicode placeholders, indexed
+  colors and reading, notifications (OSC 99), file
   transfer, clipboard, pointer shapes, sized text, multiple cursors, color
   schemes
 - Sixel and iTerm2 images; the glyph protocol
