@@ -204,8 +204,15 @@ module Tesserula::VT
     # Gives the terminal of a connected runner the size of the mirrored one,
     # *cols* by *rows*.
     def mirror_size(cols : Int32, rows : Int32) : Nil
-      return if cols <= 0 || rows <= 0 || {cols, rows} == @view.terminal.size
-      @view.terminal.resize(cols, rows)
+      term = @view.terminal
+      return if cols <= 0 || rows <= 0 || {cols, rows} == term.size
+      # The mirrored terminal blanks a prompt its shell draws again, and what
+      # it draws then comes in: blanking it here too would lose a prompt
+      # drawn before the resize.
+      redraws = term.redraws_prompt?
+      term.redraws_prompt = false
+      term.resize(cols, rows)
+      term.redraws_prompt = redraws
     end
 
     # Sends what the emulator says to the program.
@@ -248,6 +255,7 @@ module Tesserula::VT
       hear(Grid::Event::Activate) { focus(true) }
       hear(Grid::Event::Deactivate) { focus(false) }
       hear(Grid::Event::Press, first: true) { |ev| pressed(ev) }
+      hear(Grid::Event::Click) { |ev| clicked(ev) }
       hear(Grid::Event::Release, first: true) { |ev| released(ev) }
       hear(Grid::Event::Motion, first: true) { |ev| moved(ev) }
       hear(Grid::Event::Leave, first: true) { |ev| left(ev) }
@@ -306,6 +314,16 @@ module Tesserula::VT
       end
       ev.claim
       @reported |= 1 << ev.button if send(ev, Emulator::MouseAction::Press, ev.button, false)
+    end
+
+    # A plain click on the prompt moves the cursor there, as the shell asked
+    # (OSC 133 A `click_events`).
+    private def clicked(ev : Grid::Event::Click) : Nil
+      return if ev.stopped? || ev.button != 1 || ev.count != 1 || !ev.mods.none?
+      return if @tmux_panes || reports?(ev.mods) || @view.copying? || @view.searching?
+      term = @view.terminal
+      return unless term.view_offset == 0 && term.selected_text.nil?
+      ev.stop if @emulator.click_prompt(ev.x, ev.y)
     end
 
     private def released(ev : Grid::Event::Release) : Nil

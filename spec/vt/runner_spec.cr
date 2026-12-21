@@ -189,6 +189,19 @@ describe Tesserula::VT::Runner do
     sent.should eq ["\e[O"]
   end
 
+  it "moves the cursor on the prompt where it is clicked" do
+    surface, runner = rig
+    sent = [] of String
+    runner.emulator.on_output { |bytes| sent << String.new(bytes) }
+    runner.feed("above\r\n\e]133;A;click_events=1\a$ abcdef")
+    surface.press(3, 0, 0.5, 0.5, 1, Tesserula::Mods::None)
+    surface.release(3, 0, 0.5, 0.5, 1, Tesserula::Mods::None)
+    sent.should be_empty
+    surface.press(6, 1, 0.5, 0.5, 1, Tesserula::Mods::None)
+    surface.release(6, 1, 0.5, 0.5, 1, Tesserula::Mods::None)
+    sent.should eq ["\e[<0;7;2M"]
+  end
+
   it "brings the window's state up to date before what it is fed" do
     surface, runner = rig
     sent = [] of String
@@ -196,6 +209,17 @@ describe Tesserula::VT::Runner do
     surface.suspended = true
     runner.feed("\e[11t")
     sent.should eq ["\e[2t"]
+  end
+
+  it "keeps the mirrored prompt when it takes the mirrored size" do
+    surface = Tesserula::Grid::Surface.new(20, 6)
+    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
+    runner.connect(->(bytes : Bytes) { }, ->(cols : Int32, rows : Int32) { })
+    runner.receive("above\r\n\e]133;A\a$ abc")
+    runner.mirror_size(30, 8)
+    term = runner.view.terminal
+    term.row_text(1).should eq "$ abc"
+    term.redraws_prompt?.should be_true
   end
 
   it "reports whether the window is iconified and the screen's size" do

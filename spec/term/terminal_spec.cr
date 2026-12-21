@@ -803,6 +803,15 @@ describe Terminal do
   end
 
   describe "the host" do
+    it "tells of every title set, the same one again too" do
+      term = Terminal.new(10, 2)
+      titles = [] of String
+      term.on(Event::Title) { |ev| titles << ev.text }
+      term.title = "a"
+      term.title = "a"
+      titles.should eq ["a", "a"]
+    end
+
     it "tints the rows of remote and elevated contexts, the alternate screen by the contexts there are" do
       term = Terminal.new(10, 4)
       term.write("a\n")

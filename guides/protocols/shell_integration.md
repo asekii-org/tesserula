@@ -37,6 +37,8 @@ term.cell(0, 0).mark     # => LineMark::Prompt
   rewrapping it.
 - Clicks in the prompt are `tesserula/vt`'s (`Emulator#click_prompt`): a left
   click for a shell that takes them (`click_events=`), else arrow keys, or
-  `CSI 1 u` and `CSI 1;1 u` for one that asks with `special_key=1`.
+  `CSI 1 u` and `CSI 1;1 u` for one that asks with `special_key=1`. A
+  `Runner` sends it for plain left clicks at the bottom of the history while
+  the program reports no mouse.
 
 Back to [Protocols](../protocols.md).
