@@ -98,6 +98,8 @@ private class App
     end
     wait_for("window") { @window.focused? && @surface.synchronize { term.cols } > 20 }
     settle
+    # The output can still show the window of the example before.
+    wait_for("first frame") { color(0, 0) == GRAY }
   end
 
   def close : Nil
