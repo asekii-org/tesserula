@@ -776,12 +776,19 @@ module Tesserula
         draw_inline(canvas, t)
       end
 
-      # Moves the animations on and wakes the view for their next frame.
-      private def animate : Nil
+      # Moves the animations on to *now* and wakes the view for their next
+      # frame, which moves them on to when it was due: they keep their pace
+      # however late timers run.
+      private def animate(now : Float64 = Tesserula.now_ms) : Nil
         @animation_timer.try &.cancel
         @animation_timer = nil
-        return unless wait = @terminal.graphics.animate(Tesserula.now_ms)
-        @animation_timer = @region.surface.after(Math.max(wait, 1.0)) { animate }
+        return unless wait = @terminal.graphics.animate(now)
+        at = now + wait
+        @animation_timer = @region.surface.after(Math.max(at - Tesserula.now_ms, 1.0)) do
+          @animation_timer = nil
+          animate(Math.max(at, Tesserula.now_ms))
+          redraw
+        end
       end
 
       # Shows *image* in *area* (x, y, width, height in cells), cut to the
