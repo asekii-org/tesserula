@@ -366,7 +366,9 @@ describe "a terminal in a window" do
   it "hollows the cursor when another window takes the focus" do
     App.open do |app|
       app.color(0, 0).should eq GRAY
-      other = Process.new(Process.executable_path.not_nil!, env: {"TESSERULA_OTHER_WINDOW" => "1"})
+      # /proc/self/exe runs this binary even when `crystal spec` replaced
+      # the file meanwhile, which leaves `Process.executable_path` nil.
+      other = Process.new("/proc/self/exe", env: {"TESSERULA_OTHER_WINDOW" => "1"})
       begin
         wait_for("focus change") { !app.window.focused? }
         app.settle
