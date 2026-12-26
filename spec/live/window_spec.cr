@@ -474,6 +474,51 @@ describe "a terminal in a window" do
     end
   end
 
+  it "reports how a drag it started goes" do
+    App.open do |app|
+      mimes = ["text/plain"]
+      statuses = [] of Grid::DragStatus
+      dropped = [] of String?
+      app.update do
+        source = app.surface.root.add("source", 0, 4, 10, 3)
+        source.on(Grid::Event::Press) do |ev|
+          ev.stop
+          app.surface.offer_drag(mimes) do |u|
+            statuses << u.status
+            u.request.try &.reply("dragged".to_slice)
+          end
+        end
+        target = app.surface.root.add("target", 20, 4, 10, 3)
+        target.on(Grid::Event::Dropped) { |ev| dropped << ev.text }
+      end
+      drag = -> do
+        app.surface.synchronize { statuses.clear }
+        app.session.pointer.move_to(*app.at(2, 3))
+        app.session.pointer.press
+        app.settle
+        app.session.pointer.move_to(*app.at(15, 3))
+        app.settle
+        app.session.pointer.move_to(*app.at(24, 3))
+        app.settle
+        app.session.pointer.release
+      end
+
+      drag.call
+      eventually { app.surface.synchronize { statuses.last? }.should eq Grid::DragStatus::Finished }
+      app.surface.synchronize do
+        statuses.should contain(Grid::DragStatus::Request)
+        statuses.should_not contain(Grid::DragStatus::Cancelled)
+        dropped.should eq ["dragged"]
+      end
+
+      # Nothing takes this type.
+      mimes = ["application/x-unknown"]
+      drag.call
+      eventually { app.surface.synchronize { statuses.last? }.should eq Grid::DragStatus::Cancelled }
+      app.surface.synchronize { statuses.should_not contain(Grid::DragStatus::Finished) }
+    end
+  end
+
   it "serves the terminal: title, app id, size and state of the window" do
     App.open do |app|
       app.window.serve(app.view)
