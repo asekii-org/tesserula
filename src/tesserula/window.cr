@@ -962,7 +962,15 @@ module Tesserula
         request = event.request.try do |r|
           Grid::DragRequest.new(r.mime) { |bytes| bytes ? r.reply(bytes) : r.fail }
         end
-        update.call(Grid::DragUpdate.new(Grid::DragStatus.new(event.status.value), event.mime,
+        status = case event.status
+                 in .target?    then Grid::DragStatus::Target
+                 in .action?    then Grid::DragStatus::Action
+                 in .dropped?   then Grid::DragStatus::Dropped
+                 in .request?   then Grid::DragStatus::Request
+                 in .finished?  then Grid::DragStatus::Finished
+                 in .cancelled? then Grid::DragStatus::Cancelled
+                 end
+        update.call(Grid::DragUpdate.new(status, event.mime,
           Grid::DragAction.new(event.action.value), request))
         @drag_update = nil if event.status.finished? || event.status.cancelled?
       when Fenestra::FocusEvent

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.9.3] - 2026-12-26
+
+### Fixed
+
+- window: report drag statuses by name
+
 ## [0.9.2] - 2026-12-21
 
 ### Fixed
@@ -74,4 +80,3 @@ All notable changes to this project are documented in this file.
 ### Added
 
 - add an embeddable terminal driven from Crystal
-
