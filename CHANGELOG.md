@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.10.1] - 2026-12-27
+
+### Fixed
+
+- require gfxutil 0.2 and fenestra 0.5.2
+
 ## [0.10.0] - 2026-12-27
 
 ### Added
