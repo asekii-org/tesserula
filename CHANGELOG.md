@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.10.0] - 2026-12-27
+
+### Added
+
+- render: draw a window through custom shaders like kitty's
+
+### Fixed
+
+- require gfxutil 0.1.5, which locks its font cache
+
 ## [0.9.3] - 2026-12-26
 
 ### Fixed
