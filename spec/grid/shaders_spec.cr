@@ -135,4 +135,22 @@ describe "custom shaders of an embed" do
       end
     end
   end
+
+  it "move the pointer with the picture" do
+    host do |h|
+      columns = [] of Int32
+      h.surface.root.on(Grid::Event::Press) { |e| columns << e.x }
+      h.update
+      h.embed.motion(62.0, 20.0)
+      h.embed.press(62.0, 20.0, 1)
+      h.embed.release(62.0, 20.0, 1)
+      h.shaders = group("mirror")
+      h.update
+      h.embed.motion(62.0, 20.0)
+      h.embed.press(62.0, 20.0, 1)
+      columns.size.should eq 2
+      columns[0].should be > 0
+      columns[1].should eq 0
+    end
+  end
 end

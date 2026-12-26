@@ -57,6 +57,22 @@ private def at(pixels : Bytes, x : Int32, y : Int32) : Array(Int32)
   pixels[((HEIGHT - 1 - y) * WIDTH + x) * 4, 4].map(&.to_i).to_a
 end
 
+# Where the pointer at *x*, *y* from the top left lands after one frame of *source*.
+private def mapped(source : String, x : Float64, y : Float64, events = [] of String) : {Float64, Float64}
+  chain = Render::ShaderChain.new([pipeline(source)])
+  target = Render::GL::Framebuffer.new(WIDTH, HEIGHT, Render::GL::NEAREST)
+  chain.advance(0.0, events)
+  chain.render(gray(80), target.id, WIDTH, HEIGHT, Render::ShaderData.new, 0.0)
+  chain.map_pointer(x, y)
+ensure
+  chain.try &.close
+end
+
+private def close(point : {Float64, Float64}, x : Float64, y : Float64) : Nil
+  point[0].should be_close(x, 0.001)
+  point[1].should be_close(y, 0.001)
+end
+
 private def srgb(linear : Float64) : Int32
   ((linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055) * 255).round.to_i
 end
@@ -157,5 +173,39 @@ describe Render::ShaderChain do
 
   it "raises the compiler's message for a broken shader" do
     expect_raises(Render::ShaderPipeline::Error, /missing/) { pipeline(group("broken")) }
+  end
+
+  describe "#map_pointer" do
+    it "leaves a position alone when no shader moves the picture" do
+      context
+      mapped(group("double"), 2.0, 1.0).should eq({2.0, 1.0})
+    end
+
+    it "follows the picture, with y counted from the top" do
+      context
+      close(mapped(group("mirror"), 2.0, 1.0), 6.0, 1.0)
+      close(mapped(group("lift"), 2.0, 1.0), 2.0, 2.0)
+    end
+
+    it "finds the pixel that is drawn there" do
+      context
+      frame = picture { |x, y| UInt8.static_array(x * 30, y * 60, 0, 255) }
+      before = frame.read_rgba
+      after = shade(frame, [pipeline(group("mirror") + group("lift"))])
+      x, y = mapped(group("mirror") + group("lift"), 2.5, 0.5)
+      after[2 * 4, 4].should eq before[(y.to_i * WIDTH + x.to_i) * 4, 4]
+    end
+
+    it "ignores groups that are not running, that stop, or that draw elsewhere" do
+      context
+      event = "startgroup\nanimation_start bell-in-window\nanimation_duration 1000\n"
+      kept = event + "animation_stop never\nshaders mirror\nendgroup\n"
+      mapped(kept, 2.0, 1.0).should eq({2.0, 1.0})
+      close(mapped(kept, 2.0, 1.0, ["bell-in-window"]), 6.0, 1.0)
+      brief = event + "animation_stop 2000\nshaders mirror\nendgroup\n"
+      mapped(brief, 2.0, 1.0, ["bell-in-window"]).should eq({2.0, 1.0})
+      aside = "textures a\nstartgroup\nshaders mirror\noutput_texture a\nendgroup\n" + group("identity")
+      mapped(aside, 2.0, 1.0).should eq({2.0, 1.0})
+    end
   end
 end

@@ -12,15 +12,15 @@ module Tesserula::Render
   # Between the groups the picture is premultiplied linear RGB in half floats;
   # the frame that comes in and the one that goes out are premultiplied sRGB.
   class ShaderChain
-    # A half float texture to draw into, clamped at its edges.
+    # A floating point texture to draw into, clamped at its edges.
     private class Target
       getter id = 0_u32
       getter texture = 0_u32
 
-      def initialize(width : Int32, height : Int32)
+      def initialize(width : Int32, height : Int32, format : UInt32 = GL::RGBA16F.to_u32)
         GL.gen_textures(1, pointerof(@texture))
         GL.bind_texture(GL::TEXTURE_2D, @texture)
-        GL.tex_image2d(GL::TEXTURE_2D, 0, GL::RGBA16F, width, height, 0, GL::RGBA, GL::HALF_FLOAT, nil)
+        GL.tex_image2d(GL::TEXTURE_2D, 0, format, width, height, 0, GL::RGBA, GL::FLOAT, nil)
         GL.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MIN_FILTER, GL::LINEAR)
         GL.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MAG_FILTER, GL::LINEAR)
         GL.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_S, GL::CLAMP_TO_EDGE)
@@ -49,14 +49,63 @@ module Tesserula::Render
       end
     end
 
+    # Where a shader's `pointer_map` moves the pointer, sampled at the centers
+    # of *cols* by *rows* fields of the picture. Rows go up, as in the shader.
+    private class PointerGrid
+      # Pixels between two samples.
+      SPACING = 8
+
+      getter cols : Int32
+      getter rows : Int32
+
+      def initialize(width : Int32, height : Int32)
+        @cols = Math.max((width / SPACING).ceil.to_i, 2)
+        @rows = Math.max((height / SPACING).ceil.to_i, 2)
+        @samples = Slice(Float32).new(@cols * @rows * 4)
+      end
+
+      # Reads the samples from the framebuffer that is bound.
+      def read : Nil
+        GL.read_pixels(0, 0, @cols, @rows, GL::RGBA, GL::FLOAT, @samples.to_unsafe)
+      end
+
+      # Returns where *u*, *v* moves to: linear between the samples and beyond
+      # the outermost ones. A shader that returns no number moves nothing.
+      def map(u : Float64, v : Float64) : {Float64, Float64}
+        x, y = u * @cols - 0.5, v * @rows - 0.5
+        col = x.clamp(0.0, @cols - 2.0).to_i
+        row = y.clamp(0.0, @rows - 2.0).to_i
+        fx, fy = x - col, y - row
+        to_u = between(col, row, fx, fy, 0)
+        to_v = between(col, row, fx, fy, 1)
+        return {u, v} unless to_u.finite? && to_v.finite?
+        # Far outside is as good as outside, and fits every integer.
+        {to_u.clamp(-1.0, 2.0), to_v.clamp(-1.0, 2.0)}
+      end
+
+      private def between(col : Int32, row : Int32, fx : Float64, fy : Float64, channel : Int32) : Float64
+        low = sample(col, row, channel) * (1 - fx) + sample(col + 1, row, channel) * fx
+        high = sample(col, row + 1, channel) * (1 - fx) + sample(col + 1, row + 1, channel) * fx
+        low * (1 - fy) + high * fy
+      end
+
+      private def sample(col : Int32, row : Int32, channel : Int32) : Float64
+        @samples[(row * @cols + col) * 4 + channel].to_f64
+      end
+    end
+
     # A group with its programs and the state of its animation. *before* is the
     # group ahead of it in its pipeline, which an attached group follows.
     private class Stage
       getter group : ShaderPipeline::Group
       getter programs : Array(GL::Program)
       getter pipeline : Int32
+      # The programs of the shaders that move the pointer, and what they said
+      # for the current size.
+      getter pointer_programs : Array(GL::Program)
+      property grids = [] of PointerGrid
 
-      def initialize(@group, @programs, @pipeline, @before : Stage?)
+      def initialize(@group, @programs, @pointer_programs, @pipeline, @before : Stage?)
         @animation = Animation.new(@group.timing)
       end
 
@@ -104,7 +153,8 @@ module Tesserula::Render
         @pipelines.each_with_index do |pipeline, i|
           before = nil
           pipeline.groups.each do |group|
-            before = Stage.new(group, group.shaders.map { |s| link(s.glsl) }, i, before)
+            programs = group.shaders.map { |s| link(s.glsl) }
+            before = Stage.new(group, programs, pointer_programs(group), i, before)
             @stages << before
           end
         end
@@ -116,6 +166,29 @@ module Tesserula::Render
 
     private def link(fragment : String) : GL::Program
       GL::Program.new(vertex: Shaders::FULLSCREEN_VS, fragment: fragment).tap { |program| @programs << program }
+    end
+
+    # The pointer follows only what moves the whole screen and stays put while
+    # it does: a grid is made once per size.
+    private def pointer_programs(group : ShaderPipeline::Group) : Array(GL::Program)
+      timing = group.timing
+      moves = group.whole? && group.output.default? && !timing.attach? && timing.stop_after.nil?
+      return [] of GL::Program unless moves
+      group.shaders.compact_map(&.pointer_glsl).map { |glsl| link(glsl) }
+    end
+
+    # Returns the pixel of the frame below that is shown at *x*, *y*, both
+    # from the top left. Needs no context.
+    def map_pointer(x : Float64, y : Float64) : {Float64, Float64}
+      return {x, y} if @width == 0 || @height == 0
+      moved = false
+      u, v = x / @width, 1 - y / @height
+      @stages.reverse_each do |stage|
+        next if stage.grids.empty? || !stage.active?
+        moved = true
+        stage.grids.reverse_each { |grid| u, v = grid.map(u, v) }
+      end
+      moved ? {u * @width, (1 - v) * @height} : {x, y}
     end
 
     # Hands *events* to the animations and returns whether the picture changes
@@ -140,9 +213,10 @@ module Tesserula::Render
                data : ShaderData, now : Float64) : Nil
       GL.disable(GL::SCISSOR_TEST)
       GL.disable(GL::BLEND)
-      resize(width, height)
+      resized = resize(width, height)
       stamp(pointerof(data), now)
       GL.bind_vertex_array(@vao)
+      read_pointer_grids(data) if resized
       GL.viewport(0, 0, width, height)
 
       picture = @scratch[0]
@@ -181,8 +255,25 @@ module Tesserula::Render
       @drawn = now
     end
 
-    private def resize(width : Int32, height : Int32) : Nil
-      return if width == @width && height == @height && !@scratch.empty?
+    private def read_pointer_grids(data : ShaderData) : Nil
+      return if @stages.all?(&.pointer_programs.empty?)
+      probe = PointerGrid.new(@width, @height)
+      target = Target.new(probe.cols, probe.rows, GL::RGBA32F.to_u32)
+      size = StaticArray[probe.cols.to_f32, probe.rows.to_f32]
+      GL.viewport(0, 0, probe.cols, probe.rows)
+      @stages.each_with_index do |stage, index|
+        stage.grids = stage.pointer_programs.map do |program|
+          @params.update(ShaderParams.new(data, WHOLE, WHOLE, size, 0_f32, index))
+          pass(program, target.id, 0_u32)
+          PointerGrid.new(@width, @height).tap(&.read)
+        end
+      end
+      target.delete
+    end
+
+    # Makes the textures for a new size; returns whether it is one.
+    private def resize(width : Int32, height : Int32) : Bool
+      return false if width == @width && height == @height && !@scratch.empty?
       free_targets
       @width, @height = width, height
       # The picture so far, and two to alternate between.
@@ -190,6 +281,7 @@ module Tesserula::Render
       @pipelines.each do |pipeline|
         @textures << pipeline.textures.to_h { |output| {output, Target.new(width, height)} }
       end
+      true
     end
 
     private def free_targets : Nil

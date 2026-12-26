@@ -295,6 +295,7 @@ module Tesserula::Grid
     # Feeds pointer motion to *x*, *y*.
     def motion(x : Float64, y : Float64, mods : Mods = Mods::None) : Nil
       @surface.synchronize do
+        x, y = mapped(x, y)
         shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.motion(col, row, px, py, mods, x < 0 || y < 0 || x >= @width || y >= @height)
@@ -304,6 +305,7 @@ module Tesserula::Grid
     # Feeds a press of *button* (1 left, 2 middle, 3 right) at *x*, *y*.
     def press(x : Float64, y : Float64, button : Int32, mods : Mods = Mods::None) : Nil
       @surface.synchronize do
+        x, y = mapped(x, y)
         shader_input(x, y) { |i| i.press(button) }
         col, row, px, py = cell(x, y)
         @surface.press(col, row, px, py, button, mods)
@@ -313,6 +315,7 @@ module Tesserula::Grid
     # Feeds a release of *button* at *x*, *y*.
     def release(x : Float64, y : Float64, button : Int32, mods : Mods = Mods::None) : Nil
       @surface.synchronize do
+        x, y = mapped(x, y)
         shader_input(x, y) { |i| i.release(button) }
         col, row, px, py = cell(x, y)
         @surface.release(col, row, px, py, button, mods)
@@ -325,6 +328,7 @@ module Tesserula::Grid
     def scroll(x : Float64, y : Float64, dx : Float64, dy : Float64, mods : Mods = Mods::None, *,
                precise : Bool = false, ended : Bool = false, detail : ScrollDetail = ScrollDetail.new) : Nil
       @surface.synchronize do
+        x, y = mapped(x, y)
         shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.scroll(col, row, px, py, dx, dy, mods, precise, ended || detail.phase.ended?, detail)
@@ -335,6 +339,7 @@ module Tesserula::Grid
     # *x*, *y*.
     def drop(x : Float64, y : Float64, paths : Array(String), text : String? = nil) : Nil
       @surface.synchronize do
+        x, y = mapped(x, y)
         shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.dropped(col, row, px, py, paths, text)
@@ -345,6 +350,7 @@ module Tesserula::Grid
     # or moving over *x*, *y*.
     def drag(x : Float64, y : Float64, mimes : Array(String), actions : DragAction) : Nil
       @surface.synchronize do
+        x, y = mapped(x, y)
         shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.drag_over(col, row, px, py, mimes, actions)
@@ -361,7 +367,7 @@ module Tesserula::Grid
     # not, read the drop as files or text and feed it to `#drop`.
     def drop_offer(x : Float64, y : Float64, mimes : Array(String)) : Bool
       @surface.synchronize do
-        col, row, px, py = cell(x, y)
+        col, row, px, py = cell(*mapped(x, y))
         @surface.drop_offered(col, row, px, py, mimes)
       end
     end
@@ -495,6 +501,11 @@ module Tesserula::Grid
 
     private def shader_input(x : Number? = nil, y : Number? = nil) : Nil
       shader_input(x, y) { }
+    end
+
+    # The place of the cells that the shaders show at *x*, *y*.
+    private def mapped(x : Float64, y : Float64) : {Float64, Float64}
+      (chain = @renderer.try(&.chain)) ? chain.map_pointer(x, y) : {x, y}
     end
 
     private def cell(x : Float64, y : Float64) : {Int32, Int32, Float64, Float64}
