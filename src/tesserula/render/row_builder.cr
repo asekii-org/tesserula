@@ -374,13 +374,13 @@ module Tesserula::Render
       if sprite = underline_sprite(attr.underline_style)
         emit_decoration(sprite, x, span, y, ul == 0 ? fg : ul)
       end
-      emit_decoration(Font::Sprite::Strike, x, span, y, fg) if attr.struck?
-      emit_decoration(Font::Sprite::Overline, x, span, y, fg) if overline
+      emit_decoration(Sprite::Strike, x, span, y, fg) if attr.struck?
+      emit_decoration(Sprite::Overline, x, span, y, fg) if overline
     end
 
     # A decoration under cell *x* (*span* cells) of row *y*: one sprite per
     # screen column, moved down with the layout's vertical scale.
-    private def emit_decoration(sprite : Font::Sprite, x : Int32, span : Int32, y : Int32, fg : UInt32) : Nil
+    private def emit_decoration(sprite : Sprite, x : Int32, span : Int32, y : Int32, fg : UInt32) : Nil
       return unless ag = @glyph_cache.sprite(sprite)
       return if ag.w == 0 || ag.h == 0
       lay = @lay
@@ -392,8 +392,8 @@ module Tesserula::Render
 
     # Whether *g* is drawn as a sprite instead of a font glyph.
     private def drawn?(g : Ink) : Bool
-      @options.boxdraw && g.cluster.nil? && Font::SpriteGlyphs.covers?(g.rune) &&
-        (@options.braille || !Font::SpriteGlyphs.braille?(g.rune))
+      @options.boxdraw && g.cluster.nil? && SpriteCanvas.covers?(g.rune) &&
+        (@options.braille || !SpriteCanvas.braille?(g.rune))
     end
 
     # The vector glyph *g* stands for, if any.
@@ -508,14 +508,14 @@ module Tesserula::Render
       end
     end
 
-    private def underline_sprite(style : UnderlineStyle) : Font::Sprite?
+    private def underline_sprite(style : UnderlineStyle) : Sprite?
       case style
       in .none?   then nil
-      in .single? then Font::Sprite::Underline
-      in .double? then Font::Sprite::DoubleUnderline
-      in .curly?  then Font::Sprite::CurlyUnderline
-      in .dotted? then Font::Sprite::DottedUnderline
-      in .dashed? then Font::Sprite::DashedUnderline
+      in .single? then Sprite::Underline
+      in .double? then Sprite::DoubleUnderline
+      in .curly?  then Sprite::CurlyUnderline
+      in .dotted? then Sprite::DottedUnderline
+      in .dashed? then Sprite::DashedUnderline
       end
     end
   end
