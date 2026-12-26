@@ -82,6 +82,10 @@ module Tesserula::Grid
     @selection_paster : Proc(Nil)? = nil
     @dragger : Proc(String?, Array(String), Bool)? = nil
     @activator : Proc(Nil)? = nil
+    # :nodoc:
+    # What custom shaders are told, while the embed has any.
+    property shader_inputs : Render::ShaderInputs? = nil
+
     @attention_host : Proc(Nil)? = nil
     @token_waiters = Deque(Proc(String?, Nil)).new
     @clipboard_reader : Proc(Nil)? = nil
@@ -763,6 +767,22 @@ module Tesserula::Grid
     # :nodoc:
     def clipboard_text(text : String?) : Nil
       @clipboard_waiters.shift?.try &.call(text)
+    end
+
+    # Sends an event to the custom shaders, such as `bell-in-window`, or
+    # `user:NAME` for one of your own. Without shaders that listen to it,
+    # nothing happens.
+    def shader_event(name : String) : Nil
+      report_to_shaders &.post(name)
+    end
+
+    # :nodoc:
+    def report_to_shaders(& : Render::ShaderInputs ->) : Nil
+      synchronize do
+        next unless inputs = @shader_inputs
+        yield inputs
+        @waker.try &.call unless @busy
+      end
     end
 
     # Asks the host to bring the surface's window to the front; compositors

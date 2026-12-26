@@ -379,7 +379,13 @@ module Tesserula
         when Event::StatusChanged  then redraw if event.id.empty?
         when Event::Badge, Event::UserVar, Event::WorkingDirectory
           redraw if event.is_a?(Event::Badge) || !@terminal.badge.empty?
-        when Event::Bell then flash if visual_bell?
+        when Event::Bell
+          @region.surface.report_to_shaders &.bell
+          flash if visual_bell?
+        when Event::CommandStarted
+          @region.surface.report_to_shaders &.command(true, Tesserula.now_ms)
+        when Event::CommandFinished
+          @region.surface.report_to_shaders &.command(false, Tesserula.now_ms)
         when Event::ColorsChanged
           show_pointer_colors
           redraw
@@ -420,6 +426,7 @@ module Tesserula
         sync_theme(surface.theme)
         # A selection goes once its text changed, which is a change too.
         t.selection?
+        surface.shader_inputs.try &.alternate_screen(t.alternate_screen?, Tesserula.now_ms)
         return unless @stale || @shifted || t.generation != @generation
         @generation = t.generation
         surface.compact_styles if surface.styles.size > STYLE_LIMIT

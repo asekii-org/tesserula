@@ -26,11 +26,12 @@ module Tesserula
     end
 
     # Marks the cursor's row as the start of the output of *command_line*
-    # (OSC 133 C).
+    # (OSC 133 C). Emits `Event::CommandStarted`.
     def mark_output(command_line : String? = nil) : Nil
       @screen.mark(RowFlags::Output)
       @command_line = command_line if command_line
       touch
+      emit Event::CommandStarted.new(@command_line)
     end
 
     # Marks the cursor as the end of a command's output (OSC 133 D) that

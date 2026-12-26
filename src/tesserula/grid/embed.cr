@@ -42,6 +42,11 @@ module Tesserula::Grid
     @renderer : Renderer? = nil
     @waker : Proc(Nil)? = nil
     @stale = [] of Render::Font::Collection
+    @pipelines = [] of Render::ShaderPipeline
+    @relink = false
+    # No buffer is free: a shader frame that is due cannot be drawn, and must
+    # not keep `#timeout` at 0.
+    @starved = false
 
     # :nodoc:
     def initialize(@surface : Surface, @font : Font, @padding : Int32)
@@ -182,7 +187,7 @@ module Tesserula::Grid
     # Returns the milliseconds until `#update` is due without a wake: 0
     # now, nil never.
     def timeout : Int32?
-      deadline = @surface.synchronize { @surface.deadline }
+      deadline = @surface.synchronize { [@surface.deadline, shader_deadline].compact.min? }
       return unless deadline
       Math.max(0.0, deadline - Tesserula.now_ms).ceil.to_i
     end
@@ -199,6 +204,22 @@ module Tesserula::Grid
         @height = Math.max(height, 0)
         fit
       end
+    end
+
+    # Draws the surface through custom shaders, in order; none turns them off.
+    #
+    # Shaders that the driver refuses are logged, and the surface is drawn
+    # without them.
+    def shaders=(pipelines : Array(Render::ShaderPipeline)) : Array(Render::ShaderPipeline)
+      @surface.synchronize do
+        @pipelines = pipelines
+        @relink = true
+        inputs = pipelines.empty? ? nil : Render::ShaderInputs.new(pipelines, Tesserula.now_ms)
+        inputs.try &.focus = @surface.active?
+        @surface.shader_inputs = inputs
+        @surface.invalidate
+      end
+      pipelines
     end
 
     # Sets the font and redraws everything.
@@ -243,12 +264,18 @@ module Tesserula::Grid
 
     # Feeds a key press, repeat or release.
     def key(ev : KeyEvent) : Nil
-      @surface.synchronize { @surface.key(ev) }
+      @surface.synchronize do
+        shader_input
+        @surface.key(ev)
+      end
     end
 
     # Feeds text an input method committed.
     def text(text : String) : Nil
-      @surface.synchronize { @surface.text(text) }
+      @surface.synchronize do
+        shader_input
+        @surface.text(text)
+      end
     end
 
     # Feeds the text an input method composes, *cursor* a byte offset.
@@ -259,12 +286,16 @@ module Tesserula::Grid
     # Feeds the clipboard's or primary selection's text asked for by the
     # surface.
     def paste(text : String) : Nil
-      @surface.synchronize { @surface.pasted(text) }
+      @surface.synchronize do
+        shader_input
+        @surface.pasted(text)
+      end
     end
 
     # Feeds pointer motion to *x*, *y*.
     def motion(x : Float64, y : Float64, mods : Mods = Mods::None) : Nil
       @surface.synchronize do
+        shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.motion(col, row, px, py, mods, x < 0 || y < 0 || x >= @width || y >= @height)
       end
@@ -273,6 +304,7 @@ module Tesserula::Grid
     # Feeds a press of *button* (1 left, 2 middle, 3 right) at *x*, *y*.
     def press(x : Float64, y : Float64, button : Int32, mods : Mods = Mods::None) : Nil
       @surface.synchronize do
+        shader_input(x, y) { |i| i.press(button) }
         col, row, px, py = cell(x, y)
         @surface.press(col, row, px, py, button, mods)
       end
@@ -281,6 +313,7 @@ module Tesserula::Grid
     # Feeds a release of *button* at *x*, *y*.
     def release(x : Float64, y : Float64, button : Int32, mods : Mods = Mods::None) : Nil
       @surface.synchronize do
+        shader_input(x, y) { |i| i.release(button) }
         col, row, px, py = cell(x, y)
         @surface.release(col, row, px, py, button, mods)
       end
@@ -292,6 +325,7 @@ module Tesserula::Grid
     def scroll(x : Float64, y : Float64, dx : Float64, dy : Float64, mods : Mods = Mods::None, *,
                precise : Bool = false, ended : Bool = false, detail : ScrollDetail = ScrollDetail.new) : Nil
       @surface.synchronize do
+        shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.scroll(col, row, px, py, dx, dy, mods, precise, ended || detail.phase.ended?, detail)
       end
@@ -301,6 +335,7 @@ module Tesserula::Grid
     # *x*, *y*.
     def drop(x : Float64, y : Float64, paths : Array(String), text : String? = nil) : Nil
       @surface.synchronize do
+        shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.dropped(col, row, px, py, paths, text)
       end
@@ -310,6 +345,7 @@ module Tesserula::Grid
     # or moving over *x*, *y*.
     def drag(x : Float64, y : Float64, mimes : Array(String), actions : DragAction) : Nil
       @surface.synchronize do
+        shader_input(x, y)
         col, row, px, py = cell(x, y)
         @surface.drag_over(col, row, px, py, mimes, actions)
       end
@@ -332,12 +368,18 @@ module Tesserula::Grid
 
     # Feeds the pointer leaving the target.
     def leave : Nil
-      @surface.synchronize { @surface.leave }
+      @surface.synchronize do
+        @surface.shader_inputs.try &.pointer = nil
+        @surface.leave
+      end
     end
 
     # Feeds whether the host's window has the keyboard focus.
     def active=(active : Bool) : Bool
-      @surface.synchronize { @surface.active = active }
+      @surface.synchronize do
+        @surface.shader_inputs.try &.focus = active
+        @surface.active = active
+      end
     end
 
     # Feeds whether the host's window is hidden, such as minimized or on
@@ -366,20 +408,33 @@ module Tesserula::Grid
     protected def frame(framebuffer : UInt32, age : Int32, force : Bool = false) : {Array(Rect)?}?
       @surface.run_timers
       return if @width <= 0 || @height <= 0
-      renderer = @renderer ||= Renderer.new(@fonts)
+      renderer = @renderer ||= begin
+        @relink = !@pipelines.empty?
+        Renderer.new(@fonts)
+      end
       unless renderer.fonts.same?(@fonts)
         renderer.fonts = @fonts
         @stale.each { |f| Render::Font::Cache.release(f) }
         @stale.clear
       end
       renderer.resize(@width, @height, @padding, @scale)
+      if @relink
+        @relink = false
+        renderer.shaders = @pipelines
+      end
+      inputs = @surface.shader_inputs
       if @surface.dirty?
         @surface.begin_frame
         renderer.build(@surface)
-        copy = renderer.present(framebuffer, @surface.theme, age)
+        shaders_due?(renderer, inputs)
+        copy = renderer.present(framebuffer, @surface.theme, age, inputs)
         @surface.end_frame
       elsif force
-        copy = renderer.present(framebuffer, @surface.theme, age)
+        shaders_due?(renderer, inputs)
+        copy = renderer.present(framebuffer, @surface.theme, age, inputs)
+      elsif inputs && shaders_due?(renderer, inputs) && renderer.shadeable?
+        renderer.shade(framebuffer, inputs)
+        copy = nil
       else
         return
       end
@@ -408,6 +463,38 @@ module Tesserula::Grid
           ft
         end
       end
+    end
+
+    # Tells the shaders what the surface looks like now and hands them the
+    # events since the last frame. True when they have a frame to draw.
+    private def shaders_due?(renderer : Renderer, inputs : Render::ShaderInputs?) : Bool
+      return false unless inputs && (chain = renderer.chain)
+      now = Tesserula.now_ms
+      theme = @surface.theme
+      inputs.resize(@width, @height, @padding)
+      inputs.colors(theme.background_rgba, theme.rgba(theme.foreground), theme.cursor_rgba)
+      if r = cursor_rect
+        inputs.cursor(r.x, r.y, r.width, r.height, now)
+      end
+      chain.advance(now, inputs.take(now))
+    end
+
+    private def shader_deadline : Float64?
+      return if @starved || @surface.suspended?
+      return unless (inputs = @surface.shader_inputs) && (chain = @renderer.try(&.chain))
+      [inputs.deadline, chain.deadline].compact.min?
+    end
+
+    # Reports input from the keyboard or the pointer to the shaders.
+    private def shader_input(x : Number? = nil, y : Number? = nil, & : Render::ShaderInputs ->) : Nil
+      return unless inputs = @surface.shader_inputs
+      inputs.activity(Tesserula.now_ms)
+      inputs.pointer = {x.to_f64, y.to_f64} if x && y
+      yield inputs
+    end
+
+    private def shader_input(x : Number? = nil, y : Number? = nil) : Nil
+      shader_input(x, y) { }
     end
 
     private def cell(x : Float64, y : Float64) : {Int32, Int32, Float64, Float64}
