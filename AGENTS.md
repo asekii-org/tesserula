@@ -119,6 +119,7 @@ crystal docs src/tesserula.cr src/tesserula/window.cr src/tesserula/vt/runner.cr
 crystal run --release bench/frames.cr     # time per frame
 crystal run examples/tour.cr              # look at it
 crystal run examples/shell.cr -- htop     # a program through the emulator
+crystal run examples/terminal-browser.cr  # an embed, shown by a browser
 ```
 
 - Specs draw on the GPU: EGL with dma-buf export and a color emoji font.

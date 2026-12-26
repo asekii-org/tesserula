@@ -43,7 +43,7 @@ window.run
 ```
 
 `crystal run examples/tour.cr` shows more; `crystal run examples/shell.cr`
-runs a shell.
+runs a shell, `crystal run examples/terminal-browser.cr` one in a browser tab.
 
 ## Guides
 
