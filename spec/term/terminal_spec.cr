@@ -505,6 +505,8 @@ describe Terminal do
       term = Terminal.new(10, 3)
       finished = [] of Event::CommandFinished
       term.on(Event::CommandFinished) { |ev| finished << ev }
+      started = [] of Event::CommandStarted
+      term.on(Event::CommandStarted) { |ev| started << ev }
       term.mark_prompt
       term.write("$ ls\n")
       term.mark_output("ls")
@@ -513,6 +515,7 @@ describe Terminal do
       term.mark_prompt
       term.write("$ ")
       term.last_command_output.should eq "a\nb"
+      started.should eq [Event::CommandStarted.new("ls")]
       finished.should eq [Event::CommandFinished.new(1, "ls")]
       term.write("\n\n\n")
       term.scroll_to_prompt(-2).should be_true

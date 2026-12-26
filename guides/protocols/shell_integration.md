@@ -27,7 +27,8 @@ term.scroll_to_mark(-1)
 term.cell(0, 0).mark     # => LineMark::Prompt
 ```
 
-- `mark_prompt` emits `Event::Prompt`, `mark_command_finished` emits
+- `mark_prompt` emits `Event::Prompt`, `mark_output` emits
+  `Event::CommandStarted` with the command line, `mark_command_finished` emits
   `Event::CommandFinished` with the exit code and command line. Your app acts on
   them; see [The host](../host.md).
 - A command that failed marks its prompt so (`LineMark::Failed`).

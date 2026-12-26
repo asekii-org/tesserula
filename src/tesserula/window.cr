@@ -195,6 +195,8 @@ module Tesserula
     @native : Fenestra::Window | Fenestra::LayerSurface
     @dock : Dock?
     @embed : Grid::BufferEmbed? = nil
+    @shaders = [] of Render::ShaderPipeline
+    @new_shaders : Array(Render::ShaderPipeline)? = nil
     @closed = Atomic(Bool).new(false)
     @main : Target? = nil
     @aparts = {} of Grid::Layer => Apart
@@ -398,6 +400,7 @@ module Tesserula
       @thread = Thread.current
       embed = Grid::BufferEmbed.new(@surface, @lock.synchronize { zoomed }, @padding)
       @embed = embed
+      embed.shaders = shaders unless shaders.empty?
       @main = Target.new(@native, embed)
       hook(embed)
       @surface.synchronize { @surface.detachable = Grid::Detach::Popup | Grid::Detach::Subsurface }
@@ -537,6 +540,25 @@ module Tesserula
     # through its background.
     def blur? : Bool
       @lock.synchronize { @blur }
+    end
+
+    # Draws the window through custom shaders, in order; none turns them off.
+    #
+    # ```
+    # window.shaders = [Tesserula::Render::ShaderPipeline.load("snow")]
+    # ```
+    def shaders=(shaders : Array(Render::ShaderPipeline)) : Array(Render::ShaderPipeline)
+      @lock.synchronize do
+        @shaders = shaders
+        @new_shaders = shaders
+      end
+      @native.wake
+      shaders
+    end
+
+    # Returns the custom shaders the window is drawn through.
+    def shaders : Array(Render::ShaderPipeline)
+      @lock.synchronize { @shaders }
     end
 
     # Asks the compositor to blur what shows through the background while
@@ -867,20 +889,23 @@ module Tesserula
     # Makes the changes `#title=`, `#font=`, `#padding=`, `#blur=` and
     # `#request` queued.
     private def apply_requests : Nil
-      title, font, padding, blur, hidden, requests = @lock.synchronize do
+      title, font, padding, blur, shaders, hidden, requests = @lock.synchronize do
         queued = @requests
         @requests = [] of Proc(Fenestra::Window, Nil) unless queued.empty?
-        title, font, padding, blur, hidden = @new_title, @new_font, @new_padding, @new_blur, @new_hidden
+        title, font, padding, blur = @new_title, @new_font, @new_padding, @new_blur
+        shaders, hidden = @new_shaders, @new_hidden
         @new_title = @new_font = nil
         @new_padding = nil
         @new_blur = nil
+        @new_shaders = nil
         @new_hidden = nil
-        {title, font, padding, blur, hidden, queued}
+        {title, font, padding, blur, shaders, hidden, queued}
       end
       @native.blur = blur unless blur.nil?
       hide(hidden) unless hidden.nil?
       if embed = @embed
         embed.font = font if font
+        embed.shaders = shaders if shaders
         embed.padding = padding unless padding.nil? || @tiled
         fit_extent(embed) if font || padding
       end

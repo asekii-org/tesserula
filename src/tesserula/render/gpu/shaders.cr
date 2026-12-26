@@ -6,7 +6,8 @@ require "../gfx"
 #
 # Binding points: samplers from 0, `View` at `VIEW_BINDING`, a pass's
 # parameters at `PARAMS_BINDING`, the background cells at `CELLS_BINDING`
-# (`TextRenderer` takes uniform block 2). Each struct below mirrors its
+# (`TextRenderer` takes uniform block 2), a custom shader's parameters at
+# `ShaderParams::BINDING`. Each struct below mirrors its
 # block's std140 layout field by field.
 module Tesserula::Render::Shaders
   VIEW_BINDING   = 3
@@ -24,6 +25,8 @@ module Tesserula::Render::Shaders
   BLUR_FS       = GL.slang("shaders/blur.slang", "fragment_main")
   FLOAT_FS      = GL.slang("shaders/float.slang", "fragment_main")
   YUV_FS        = GL.slang("shaders/yuv.slang", "fragment_main")
+  DECODE_FS     = GL.slang("shaders/linear.slang", "decode_main")
+  ENCODE_FS     = GL.slang("shaders/linear.slang", "encode_main")
 
   # The drawing area: *w* x *h* pixels, the grid *border* in the frame and
   # the *origin* of the bound framebuffer's drawing area.

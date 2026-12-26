@@ -235,6 +235,10 @@ module Tesserula::Grid
     @height = 0
     @padding = 0
     @scale = 1.0
+    @chain : Render::ShaderChain? = nil
+    # What the custom shaders read: the frame as drawn without them.
+    @plain : GL::Framebuffer? = nil
+    @plain_age = 0
 
     def initialize(@fonts : Render::Font::Collection)
       @shared = Render::Shared.new
@@ -275,6 +279,8 @@ module Tesserula::Grid
       @scale = scale
       @overlay.resize(width, height)
       @overlay.full!
+      @plain.try(&.resize(width, height))
+      @plain_age = 0
     end
 
     # Flattens *surface* and draws what changed into the panes.
@@ -324,13 +330,58 @@ module Tesserula::Grid
       end
     end
 
-    # Copies what changed into *target*, which holds the frame drawn *age*
-    # frames ago (0: none), lays the layers over it and returns the
-    # rectangles it changed, nil for all of it.
-    def present(target : UInt32, theme : Theme, age : Int32) : Array(Rect)?
+    # The custom shaders every frame goes through, nil without any.
+    getter chain
+
+    # Sends every frame through *pipelines*. Shaders the driver refuses are
+    # logged and left out.
+    def shaders=(pipelines : Array(Render::ShaderPipeline)) : Nil
+      drop_chain
+      @base.scene.damage.full!
+      @overlay.full!
+      return if pipelines.empty?
+      @chain = Render::ShaderChain.new(pipelines)
+    rescue ex : GL::Error
+      Render::Log.error { "custom shaders are off: #{ex.message}" }
+    end
+
+    # Draws the frame into *target*, which holds the frame drawn *age*
+    # frames ago (0: none), and returns the rectangles it changed, nil for
+    # all of it. *inputs* is what custom shaders are told.
+    def present(target : UInt32, theme : Theme, age : Int32, inputs : Render::ShaderInputs? = nil) : Array(Rect)?
+      return compose(target, theme, age) unless @chain && inputs
+      plain = @plain ||= GL::Framebuffer.new(@width, @height)
+      compose(plain.id, theme, @plain_age)
+      @plain_age = 1
+      shade(target, inputs)
+      nil
+    end
+
+    # Runs the custom shaders again over the frame drawn last.
+    def shade(target : UInt32, inputs : Render::ShaderInputs) : Nil
+      return unless (chain = @chain) && (plain = @plain)
+      now = Tesserula.now_ms
+      chain.render(plain, target, @width, @height, inputs.data(now), now)
+    end
+
+    # True when `#shade` has a frame to work on.
+    def shadeable? : Bool
+      !@chain.nil? && @plain_age > 0
+    end
+
+    private def drop_chain : Nil
+      @chain.try(&.close)
+      @chain = nil
+      @plain.try(&.delete)
+      @plain = nil
+      @plain_age = 0
+    end
+
+    # Copies what changed into *target* and lays the layers over it.
+    private def compose(target : UInt32, theme : Theme, age : Int32) : Array(Rect)?
       @base.finish
       @overlay.finish
-      copy = changed(age)
+      copy = damage(age)
       @base.render(@cache, {theme.background_rgba | 0xff000000_u32, theme.opacity}, copy || [bounds], target)
       unless @placed.empty?
         @compositor.begin(target, @width, @height)
@@ -343,8 +394,12 @@ module Tesserula::Grid
     end
 
     # Returns the rectangles of the target that changed in the last *age*
-    # frames, nil for all of them.
+    # frames, nil for all of them. Custom shaders may change any pixel.
     def changed(age : Int32) : Array(Rect)?
+      damage(age) unless @chain
+    end
+
+    private def damage(age : Int32) : Array(Rect)?
       return nil unless (base = @base.since(age)) && (over = @overlay.since(age))
       set = base + over
       bounds = self.bounds
@@ -375,6 +430,7 @@ module Tesserula::Grid
     end
 
     def close : Nil
+      drop_chain
       @compositor.close
       @loose.close
       @panes.each_value(&.close)
@@ -389,7 +445,8 @@ module Tesserula::Grid
     # the target or in a subsurface covers it, a subsurface only while no
     # layer drawn on the target does.
     private def split(surface : Surface, drawn : Array({Layer, Render::Compositor::Layer}), cw, ch)
-      ways = surface.detachable
+      # Shaders only reach what is drawn on the target.
+      ways = @chain ? Detach::None : surface.detachable
       placed = [] of {Layer, Render::Compositor::Layer}
       apart = [] of Apart
       target = [] of Rect

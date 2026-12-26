@@ -101,6 +101,8 @@ module Tesserula
       record WorkingDirectory, uri : String, host : String? = nil, path : String? = nil
       # A prompt started (`Terminal#mark_prompt`).
       record Prompt
+      # A command started (`Terminal#mark_output`).
+      record CommandStarted, command_line : String? = nil
       # A command ended with *exit_code* (`Terminal#mark_command_finished`).
       record CommandFinished, exit_code : Int32?, command_line : String? = nil
       # A context started (`Terminal#start_context`).
@@ -143,7 +145,7 @@ module Tesserula
     alias AnyEvent = Event::Bell | Event::Title | Event::IconTitle | Event::AppId | Event::Resized | Event::SizeRequest |
                      Event::ColorsChanged | Event::Clipboard | Event::ClipboardRead | Event::ClipboardTypes |
                      Event::ContextStarted | Event::ContextEnded | Event::NotificationClosed | Event::WorkingDirectory | Event::Prompt |
-                     Event::CommandFinished | Event::Notification | Event::StatusChanged |
+                     Event::CommandStarted | Event::CommandFinished | Event::Notification | Event::StatusChanged |
                      Event::PointerChanged | Event::UserVar | Event::Badge | Event::InputMethod | Event::WindowOp |
                      Event::WindowMove | Event::AttentionRequest | Event::LedsChanged
 

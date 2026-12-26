@@ -652,9 +652,25 @@
 #     #finish                  ends drawing
 #     #close
 #
-# Internal (:nodoc:): `Context` (a host's GL context); `RowBuilder` with
-# `Ink`, `Block` and `BuilderOptions`; `Shared#cache`, `GlyphCache.new`,
-# `GlyphRaster.new` and `Outlines.font`, which take gfxutil's font types;
+# Custom shaders (pipeline/)
+#   class ShaderPipeline: shaders of the user over the finished picture,
+#     in groups, each with its animation; files as kitty reads them
+#     .load(name : String, dirs = default_dirs) : ShaderPipeline
+#                              the `.pipeline` or `.slang` file *name*,
+#                              compiled; raises `ShaderPipeline::Error`
+#     .parse(source : String, dirs = default_dirs,
+#       name = "pipeline") : ShaderPipeline
+#                              the same for the text of a pipeline
+#     .default_dirs : Array(::Path)
+#                              where names are looked up
+#     #listens?(event : String) : Bool
+#                              whether *event* starts or stops a group
+#
+# Internal (:nodoc:): `ShaderChain`, `ShaderInputs`, `ShaderParams` and
+# the other types of pipeline/; `Context` (a host's GL context);
+# `RowBuilder` with `Ink`, `Block` and `BuilderOptions`; `Shared#cache`,
+# `GlyphCache.new`, `GlyphRaster.new` and `Outlines.font`, which take
+# gfxutil's font types;
 # the aliases of gfxutil's internals (`LibEGL`, `LibFT`, `LibFC`,
 # `LibHB`, `Vec2`, `Curve`, `Outline`, `ColorLayer`, `ColorGlyph`,
 # `LayerList`, `Color`, `BandRef`, `Bands`, `Affine`, `Half`,
@@ -687,3 +703,5 @@ require "./render/gpu/context"
 require "./render/gpu/gpu"
 require "./render/compositor"
 require "./render/chrome"
+require "./render/pipeline/chain"
+require "./render/pipeline/inputs"

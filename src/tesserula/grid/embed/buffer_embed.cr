@@ -179,6 +179,7 @@ module Tesserula::Grid
       @surface.synchronize do
         @lock.synchronize { free_retired }
         buf = acquire(@pool, @width, @height, @buffers)
+        @starved = buf.nil?
         unless buf
           @surface.run_timers
           next

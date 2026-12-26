@@ -611,4 +611,24 @@ describe "a terminal in a window" do
       around.any? { |(r, g, b)| r > 150 && g < 90 && b < 60 }.should be_true
     end
   end
+
+  it "takes custom shaders while it runs, and lets go of them" do
+    source = "startgroup\nshaders lower_half\nendgroup\n"
+    halves = Tesserula::Render::ShaderPipeline.parse(source, [Path[__DIR__, "../render/shaders"]])
+    App.open do |app|
+      cols, rows = app.surface.synchronize { {app.term.cols, app.term.rows} }
+      # The last cell of the terminal, and one next to the cursor's row.
+      low, high = {cols - 1, rows - 1}, {cols - 1, 1}
+      app.color(*low).should eq BLACK
+      app.window.shaders = [halves]
+      wait_for("the shader") { app.color(*low) == RED }
+      app.color(*high).should eq BLACK
+      app.color(0, 0).should eq GRAY
+      app.update(&.write("typed"))
+      wait_for("the text under the shader") { app.color(0, 0) != GRAY }
+      app.color(*low).should eq RED
+      app.window.shaders = [] of Tesserula::Render::ShaderPipeline
+      wait_for("the plain picture") { app.color(*low) == BLACK }
+    end
+  end
 end
