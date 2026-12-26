@@ -51,6 +51,7 @@ runs a shell.
 - [The terminal](guides/terminal.md): text, cursor, editing, screens, history
 - [Images, glyphs and smooth scrolling](guides/graphics.md)
 - [The view](guides/view.md): selection, search, copy mode, scrolling, looks
+- [Custom shaders](guides/shaders.md): effects over the window, as in kitty
 - [The host](guides/host.md): title, notifications, clipboard, marks, events
 - [Programs](guides/programs.md): a program on a pseudo-terminal, resume reports
 - [Escape sequences](guides/vt.md): a program's escape sequences read into calls

@@ -548,7 +548,10 @@ module Tesserula
     # window.shaders = [Tesserula::Render::ShaderPipeline.load("snow")]
     # ```
     def shaders=(shaders : Array(Render::ShaderPipeline)) : Array(Render::ShaderPipeline)
-      @lock.synchronize { @shaders = @new_shaders = shaders }
+      @lock.synchronize do
+        @shaders = shaders
+        @new_shaders = shaders
+      end
       @native.wake
       shaders
     end
