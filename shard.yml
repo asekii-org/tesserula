@@ -20,7 +20,7 @@ dependencies:
     version: "~> 1.0"
   gfxutil:
     github: asekii-org/gfxutil
-    version: "~> 0.1.4"
+    version: "~> 0.1.5"
   fenestra:
     github: asekii-org/fenestra
     version: "~> 0.5.1"
