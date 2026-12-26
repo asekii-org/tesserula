@@ -358,7 +358,7 @@
 #       lay : Layout) : AtlasGlyph?
 #                              glyph *gid* of face *face_id* for *span*
 #                              cells at the scale of *lay*
-#     #sprite(sprite : Font::Sprite) : AtlasGlyph?
+#     #sprite(sprite : Sprite) : AtlasGlyph?
 #     #drawn(cp : UInt32, cells : Int32, bold : Bool) : AtlasGlyph?
 #                              code point *cp* drawn as a sprite *cells*
 #                              wide, heavier when *bold*; nil when no

@@ -1,5 +1,6 @@
 require "../gfx"
 require "../gpu/atlas"
+require "../sprites"
 require "./glyph_raster"
 require "./outlines"
 
@@ -70,13 +71,13 @@ module Tesserula::Render
     # The color paint graphs of each face, nil for faces without.
     @paints = {} of Int32 => FontPaints?
     @raster : GlyphRaster
-    @canvas : Font::SpriteCanvas
+    @canvas : SpriteCanvas
 
     # :nodoc:
     def initialize(@fonts : Font::Collection, line : Int32)
       @gray = Atlas.new(GL::R8, GL::RED, 1)
       @color = Atlas.new(GL::RGBA8, GL::RGBA, 4)
-      @canvas = Font::SpriteCanvas.new(@fonts.metrics, line)
+      @canvas = SpriteCanvas.new(@fonts.metrics, line)
       @raster = GlyphRaster.new(@fonts.library)
     end
 
@@ -202,7 +203,7 @@ module Tesserula::Render
       @glyphs.fetch(key) { render_glyph(key, face_id, gid, span, lay) }
     end
 
-    def sprite(sprite : Font::Sprite) : AtlasGlyph?
+    def sprite(sprite : Sprite) : AtlasGlyph?
       key = {SPRITE_FACE, sprite.value, 1_u8, 1.0_f32, 1.0_f32}
       @glyphs.fetch(key) do
         bm = @canvas.draw(sprite)

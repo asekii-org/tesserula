@@ -58,7 +58,7 @@ term.row_text(0) # => "ok"
 | `src/tesserula/term/`        | `Terminal`, a file per topic; `page/` and `screen/` its model |
 | `src/tesserula/term/view/`   | selection, search, copy mode, scrolling of `Terminal::View`   |
 | `src/tesserula/grid/`        | surface, regions, events, actions, embeds                     |
-| `src/tesserula/render/`      | GPU drawing: glyphs, atlases, passes, Slang shaders           |
+| `src/tesserula/render/`      | GPU drawing: glyphs, sprites, atlases, passes, Slang shaders  |
 | `src/tesserula/window/`      | `Window#serve`, notifications, recolored pointers             |
 | `src/tesserula/program/`     | `Program`, `PTY`, resume records and rules                    |
 | `src/tesserula/vt/`          | `VT::Emulator`: parser, options, state; `runner.cr`, `tmux/`  |
