@@ -23,7 +23,7 @@ dependencies:
     version: "~> 0.1.4"
   fenestra:
     github: asekii-org/fenestra
-    version: "~> 0.5"
+    version: "~> 0.5.1"
 
 development_dependencies:
   poltergeist:
