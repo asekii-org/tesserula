@@ -125,6 +125,8 @@ module Tesserula::Grid
     # copied into a buffer top row first; frames since it was drawn.
     @canvas : GL::Framebuffer? = nil
     @canvas_age = 0
+    # Whether the next frame is due even if the surface looks as it did.
+    @redraw = false
     @apart_block : Proc(Array(Apart), Nil)? = nil
     # The layers shown apart as `#on_apart` last told.
     @places = [] of Apart
@@ -191,11 +193,12 @@ module Tesserula::Grid
         places = places(renderer)
         draw_apart(renderer, frames)
         latest = renderer.changed(1)
-        if latest && latest.empty?
+        if latest && latest.empty? && !@redraw
           # The surface looks as it did: no frame, but the buffers age.
           @lock.synchronize { @pool.each { |b| b.age += 1 if b.age > 0 } }
         else
-          rects = renderer.changed(buf.age)
+          rects = @redraw ? nil : renderer.changed(buf.age)
+          @redraw = false
           blit(canvas, buf, rects)
           @lock.synchronize do
             @pool.each { |b| b.age += 1 if b.age > 0 && !b.same?(buf) }
@@ -215,6 +218,7 @@ module Tesserula::Grid
     def redraw : Nil
       @surface.synchronize do
         @canvas_age = 0
+        @redraw = true
         @surface.invalidate
       end
     end

@@ -79,6 +79,30 @@ describe Grid::BufferEmbed do
     px[i + 3].to_i.should be_close(128, 1)
   end
 
+  it "draws everything again after a redraw" do
+    surface = Grid::Surface.new
+    surface.root.draw { |p| p.text(0, 0, "Grid") }
+    embed = Grid::BufferEmbed.new(surface, buffers: 2)
+    frames = [] of Grid::BufferEmbed::Frame
+    embed.on_frame { |f| frames << f }
+    embed.resize(100, 50)
+    embed.update
+    first = embed.pixels(frames[0])
+    embed.recycle(frames[0])
+    embed.update
+    frames.size.should eq 1
+
+    embed.redraw
+    embed.update
+    frames.size.should eq 2
+    frames[1].damage.should be_nil
+    embed.pixels(frames[1]).should eq first
+
+    embed.update
+    frames.size.should eq 2
+    embed.close
+  end
+
   it "waits for a buffer when all are held" do
     surface = Grid::Surface.new
     embed = Grid::BufferEmbed.new(surface, buffers: 2)

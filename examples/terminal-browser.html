@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas { position: fixed; top: 0; left: 0; touch-action: none; }
+  /* Takes the keyboard, the clipboard and input methods; never seen. */
+  textarea {
+    position: fixed; top: 0; left: 0; width: 1px; height: 1em; padding: 0; border: 0;
+    opacity: 0; resize: none; outline: none; pointer-events: none;
+  }
+  #notice {
+    position: fixed; inset: 0; display: flex; flex-direction: column; gap: 1rem;
+    align-items: center; justify-content: center;
+    background: rgb(0 0 0 / 75%); color: #eee; font: 16px system-ui, sans-serif;
+  }
+  #notice[hidden] { display: none; }
+  button { font: inherit; padding: .4em 1em; }
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+<textarea id="input" aria-label="Terminal input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+<div id="notice" role="alert" hidden>
+  <span id="reason"></span>
+  <button id="reload" type="button">Reconnect</button>
+</div>
+<script>
+"use strict";
+
+const screen = document.getElementById("screen");
+const input = document.getElementById("input");
+const notice = document.getElementById("notice");
+const context = screen.getContext("2d");
+const socket = new WebSocket(`ws://${location.host}/${location.search}`);
+socket.binaryType = "arraybuffer";
+
+function send(type, fields) {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, ...fields }));
+}
+
+// Pictures: drawn once per refresh of the screen, then reported as shown, which
+// lets the terminal draw the next one.
+
+const frames = [];
+
+function draw() {
+  for (const buffer of frames.splice(0)) {
+    const view = new DataView(buffer);
+    const number = index => view.getUint32(index * 4, true);
+    const width = number(0), height = number(1), count = number(2);
+    if (screen.width !== width || screen.height !== height) {
+      screen.width = width;
+      screen.height = height;
+    }
+    // One device pixel of the terminal is one of the screen.
+    screen.style.width = `${width / devicePixelRatio}px`;
+    screen.style.height = `${height / devicePixelRatio}px`;
+    let offset = 12 + count * 16;
+    for (let i = 0; i < count; i++) {
+      const [x, y, w, h] = [0, 1, 2, 3].map(field => number(3 + i * 4 + field));
+      if (w === 0 || h === 0) continue;
+      context.putImageData(new ImageData(new Uint8ClampedArray(buffer, offset, w * h * 4), w, h), x, y);
+      offset += w * h * 4;
+    }
+    send("shown");
+  }
+}
+
+// What the terminal asks for, by type.
+
+const LINKS = ["http:", "https:", "mailto:"];
+
+const requests = {
+  title(text) { document.title = text || "Terminal"; },
+  pointer(css) { screen.style.cursor = css; },
+  copy(text) { navigator.clipboard.writeText(text).catch(error => console.warn("copy:", error)); },
+  paste() {
+    navigator.clipboard.readText()
+      .then(value => send("paste", { value }))
+      .catch(error => console.warn("paste:", error));
+  },
+  link(uri) {
+    if (URL.canParse(uri) && LINKS.includes(new URL(uri).protocol)) open(uri, "_blank", "noopener,noreferrer");
+  },
+  caret(rect) {
+    if (!rect) return;
+    input.style.left = `${rect[0] / devicePixelRatio}px`;
+    input.style.top = `${rect[1] / devicePixelRatio}px`;
+    input.style.height = `${rect[3] / devicePixelRatio}px`;
+  },
+};
+
+socket.onmessage = ({ data }) => {
+  if (typeof data === "string") {
+    const { type, value } = JSON.parse(data);
+    requests[type]?.(value);
+  } else if (frames.push(data) === 1) {
+    requestAnimationFrame(draw);
+  }
+};
+
+socket.onopen = () => {
+  resize();
+  send("visible", { value: !document.hidden });
+  input.focus();
+  send("active", { value: document.hasFocus() });
+};
+
+socket.onclose = ({ code, reason }) => {
+  document.getElementById("reason").textContent = reason || "The terminal is gone.";
+  // 1001: the server ends too, so there is nothing to connect to again.
+  document.getElementById("reload").hidden = code === 1001;
+  notice.hidden = false;
+};
+
+document.getElementById("reload").onclick = () => location.reload();
+
+// Size and focus.
+
+function resize() {
+  send("size", {
+    width: Math.max(1, Math.round(innerWidth * devicePixelRatio)),
+    height: Math.max(1, Math.round(innerHeight * devicePixelRatio)),
+    scale: devicePixelRatio,
+  });
+}
+
+addEventListener("resize", resize);
+document.addEventListener("visibilitychange", () => send("visible", { value: !document.hidden }));
+
+// Keyboard. The bits are those of Tesserula::Mods.
+
+const MODIFIERS = { Shift: 1, CapsLock: 2, Control: 4, Alt: 8, NumLock: 16, Meta: 64, AltGraph: 128 };
+const PRESS = 1, REPEAT = 2, RELEASE = 3;
+const pressed = new Map();
+
+function modifiers(event) {
+  let bits = 0;
+  for (const [name, bit] of Object.entries(MODIFIERS)) if (event.getModifierState(name)) bits |= bit;
+  // Some systems report AltGr as ctrl+alt as well.
+  if (bits & MODIFIERS.AltGraph) bits &= ~(MODIFIERS.Control | MODIFIERS.Alt);
+  return bits;
+}
+
+const pastes = event => event.ctrlKey && event.shiftKey && event.code === "KeyV";
+
+input.addEventListener("keydown", event => {
+  // Input methods and dead keys arrive as a composition, pastes as a paste.
+  if (event.isComposing || ["Process", "Dead", "Unidentified"].includes(event.key) || pastes(event)) return;
+  event.preventDefault();
+  pressed.set(event.code, event.key);
+  send("key", { key: event.key, code: event.code, mods: modifiers(event), action: event.repeat ? REPEAT : PRESS });
+});
+
+input.addEventListener("keyup", event => {
+  if (!pressed.delete(event.code)) return;
+  event.preventDefault();
+  send("key", { key: event.key, code: event.code, mods: modifiers(event), action: RELEASE });
+});
+
+input.addEventListener("focus", () => send("active", { value: true }));
+input.addEventListener("blur", () => {
+  // Releases after this go to someone else.
+  for (const [code, key] of pressed) send("key", { key, code, mods: 0, action: RELEASE });
+  pressed.clear();
+  send("active", { value: false });
+});
+
+input.addEventListener("compositionupdate", event => send("preedit", { value: event.data }));
+input.addEventListener("compositionend", event => {
+  send("preedit", { value: "" });
+  if (event.data) send("text", { value: event.data });
+  input.value = "";
+});
+
+// Text that came without a key, such as from an emoji picker.
+input.addEventListener("input", event => {
+  if (event.isComposing || event.inputType === "insertCompositionText") return;
+  if (input.value) send("text", { value: input.value });
+  input.value = "";
+});
+
+input.addEventListener("paste", event => {
+  event.preventDefault();
+  const value = event.clipboardData.getData("text/plain");
+  if (value) send("paste", { value });
+});
+
+// Pointer, in device pixels.
+
+const at = event => ({
+  x: event.clientX * devicePixelRatio,
+  y: event.clientY * devicePixelRatio,
+  mods: modifiers(event),
+});
+
+// Every button of a mouse, unlike with pointer events, which only tell of the
+// first one pressed and the last one released.
+screen.addEventListener("mousedown", event => {
+  event.preventDefault();
+  input.focus();
+  if (event.button < 3) send("button", { ...at(event), button: event.button + 1, down: true });
+});
+addEventListener("mouseup", event => {
+  if (event.button < 3) send("button", { ...at(event), button: event.button + 1, down: false });
+});
+// On the window, so that a selection goes on outside of it.
+addEventListener("mousemove", event => send("motion", at(event)));
+document.documentElement.addEventListener("mouseleave", event => { if (!event.buttons) send("leave"); });
+screen.addEventListener("contextmenu", event => event.preventDefault());
+
+screen.addEventListener("wheel", event => {
+  event.preventDefault();
+  // Asked first, or Firefox reports pixels for wheels that turn by lines.
+  const mode = event.deltaMode;
+  // Else in notches, at which the terminal scrolls three rows: a row a line.
+  const unit = mode === WheelEvent.DOM_DELTA_PIXEL ? devicePixelRatio : mode === WheelEvent.DOM_DELTA_LINE ? 1 / 3 : 10;
+  send("scroll", {
+    ...at(event),
+    dx: event.deltaX * unit,
+    dy: event.deltaY * unit,
+    precise: mode === WheelEvent.DOM_DELTA_PIXEL,
+  });
+}, { passive: false });
+</script>
+</body>
+</html>

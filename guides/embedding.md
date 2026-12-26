@@ -46,12 +46,15 @@ end
 Give each frame back with `recycle` once it is off the screen; the embed has
 three buffers and waits when all are out.
 
+`crystal run examples/terminal-browser.cr` is a whole host: a shell in a browser
+tab, with input, clipboard, damage and a loop.
+
 ## When to draw
 
 `on_wake` fires, from any thread, when there is something to draw; `timeout` is
 how many milliseconds may pass without it, nil for as long as you like. A loop
 waits for its own events, the wake or the timeout, feeds input, then calls `draw`
-or `update`.
+or `update`. Input does not fire `on_wake`, so draw or update after feeding it.
 
 ## Input
 
