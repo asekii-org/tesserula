@@ -29,6 +29,10 @@ module Tesserula::Render
       FRAGMENT_ENTRY = PARAMS + {{ read_file("#{__DIR__}/shaders/entry_fragment.slang") }}
       POINTER_ENTRY  = PARAMS + {{ read_file("#{__DIR__}/shaders/entry_pointer.slang") }}
 
+      # Part of the cache's key: raise it when `portable` or the arguments of
+      # the compiler change what a source turns into.
+      REVISION = "1"
+
       IMPORT  = /^\s*(?:public\s+|__exported\s+)*(?:import|__include|implementing)\s+(?:"([^"]+)"|([\w.]+))\s*;/m
       INCLUDE = /^\s*#\s*include\s+"([^"]+)"/m
 
@@ -111,7 +115,7 @@ module Tesserula::Render
         info = File.info(compiler)
         digest = Digest::SHA256.new
         digest << compiler << "\0" << info.size.to_s << "\0" << info.modification_time.to_unix_ns.to_s << "\0"
-        digest << TYPES << "\0" << text
+        digest << REVISION << "\0" << TYPES << "\0" << text
         seen = Set(String).new
         add_imports(digest, text, ::Path.new(path.dirname), ::Path.new(path.dirname), seen)
         digest.hexfinal

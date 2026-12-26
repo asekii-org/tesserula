@@ -556,7 +556,7 @@ module Tesserula
       shaders
     end
 
-    # The custom shaders the window is drawn through.
+    # Returns the custom shaders the window is drawn through.
     def shaders : Array(Render::ShaderPipeline)
       @lock.synchronize { @shaders }
     end
