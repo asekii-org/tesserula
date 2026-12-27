@@ -1,4 +1,4 @@
-require "unicode_width"
+require "unicodeutil"
 
 module Tesserula::Grid
   # Returns drawing operations on a region's cells, given to the block of
@@ -16,7 +16,7 @@ module Tesserula::Grid
   # end
   # ```
   struct Painter
-    private CLUSTERS = UnicodeWidth::Policy.new
+    private CLUSTERS = UnicodeUtil::Cells::Policy.new
 
     # :nodoc:
     def initialize(@canvas : Canvas, @styles : Styles, @background : Style)
@@ -37,7 +37,7 @@ module Tesserula::Grid
     def text(x : Int32, y : Int32, text : String, style : Style = @background, tag : UInt32 = 0_u32) : Int32
       id = @styles.intern(style)
       cx = x
-      UnicodeWidth.each_cluster(text, CLUSTERS) do |offset, size, w|
+      UnicodeUtil::Cells.each_cluster(text, CLUSTERS) do |offset, size, w|
         next if w == 0
         put_cluster(cx, y, text.byte_slice(offset, size), w, id, tag)
         cx += w
@@ -54,7 +54,7 @@ module Tesserula::Grid
     def fill(x : Int32, y : Int32, w : Int32, h : Int32, char : Char = ' ', style : Style = @background,
              tag : UInt32 = 0_u32) : Nil
       id = @styles.intern(style)
-      cw = UnicodeWidth.of(char.ord.to_u32).clamp(1, 2)
+      cw = UnicodeUtil::Cells.of(char.ord.to_u32).clamp(1, 2)
       cluster = char.to_s
       x0 = Math.max(x, 0)
       x1 = Math.min(x + w, width)
@@ -82,7 +82,7 @@ module Tesserula::Grid
       text.each_line(chomp: true) do |line|
         col = 0
         line.split(' ').each_with_index do |word, i|
-          ww = UnicodeWidth.of(word, CLUSTERS)
+          ww = UnicodeUtil::Cells.of(word, CLUSTERS)
           if i > 0
             if col + 1 + ww <= w
               col += 1
@@ -96,7 +96,7 @@ module Tesserula::Grid
             col += ww
             next
           end
-          UnicodeWidth.each_cluster(word, CLUSTERS) do |offset, size, cw|
+          UnicodeUtil::Cells.each_cluster(word, CLUSTERS) do |offset, size, cw|
             next if cw == 0
             if col + cw > w
               row += 1
