@@ -11,7 +11,7 @@ require "../src/tesserula/window"
 require "../src/tesserula/vt/runner"
 
 surface = Tesserula::Grid::Surface.new(100, 30)
-view = Tesserula::Terminal::View.new(surface.root)
+view = Tesserula::View.new(surface.root)
 window = Tesserula::Window.new(surface, title: "shell", cells: {100, 30})
 window.serve(view)
 if shaders = ENV["SHADERS"]?

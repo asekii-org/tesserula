@@ -1,4 +1,4 @@
-require "../term/view"
+require "../view"
 require "./pty"
 
 module Tesserula
@@ -29,7 +29,7 @@ module Tesserula
     # Milliseconds after output until the foreground program is looked up.
     private FOREGROUND_MS = 100
 
-    getter view : Terminal::View
+    getter view : View
     getter pty = PTY.new
     # Returns how the program ended, nil while it runs and when it is unknown.
     getter status : Process::Status?
@@ -46,7 +46,7 @@ module Tesserula
 
     # Makes a place for a program as large as the terminal of *view*; `#start`
     # starts it.
-    def initialize(@view : Terminal::View)
+    def initialize(@view : View)
       @view.terminal.on(Terminal::Event::Resized) { resize }
     end
 

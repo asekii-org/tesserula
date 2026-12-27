@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.13.0] - 2026-12-27
+
+### Breaking
+
+- move terminal and emulator to vtutil
+
 ## [0.12.0] - 2026-12-27
 
 ### Added

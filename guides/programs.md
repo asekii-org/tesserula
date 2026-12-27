@@ -3,7 +3,7 @@
 `require "tesserula/program"` runs a program on a pseudo-terminal as large as
 a terminal. tesserula does not read what the program writes: hand it to the
 terminal yourself, or let `Tesserula::VT::Runner` read the escape sequences
-and make the calls of [Protocols](protocols.md); see [Escape sequences](vt.md).
+and make the calls of [Protocols](https://github.com/asekii-org/vtutil/blob/main/guides/protocols.md); see [Escape sequences](vt.md).
 
 ```crystal
 require "tesserula"
@@ -11,7 +11,7 @@ require "tesserula/program"
 require "tesserula/window"
 
 surface = Tesserula::Grid::Surface.new
-view = Tesserula::Terminal::View.new(surface.root)
+view = Tesserula::View.new(surface.root)
 program = Tesserula::Program.new(view)
 program.on_output { |bytes| view.terminal.write(String.new(bytes).scrub) }
 program.on_exit { |status| view.terminal.write("exit #{status.try(&.exit_code)}\n") }

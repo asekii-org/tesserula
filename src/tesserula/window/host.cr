@@ -1,4 +1,4 @@
-require "../term/view"
+require "../view"
 
 class Tesserula::Window
   # A notification on the desktop: `notify-send` waiting for it, and the id the
@@ -20,7 +20,7 @@ class Tesserula::Window
   # resizes or raises the window. Turn off what your app handles itself.
   #
   # ```
-  # view = Tesserula::Terminal::View.new(surface.root)
+  # view = Tesserula::View.new(surface.root)
   # window = Tesserula::Window.new(surface)
   # window.serve(view)
   # window.run
@@ -29,7 +29,7 @@ class Tesserula::Window
   # Wayland lets no program move its window, lower it or light the keyboard's
   # LEDs, and the compositor decides whether a window may come to the front.
   # The badge, program statuses and user variables are left to your app.
-  def serve(view : Terminal::View, *, title : Bool = true, app_id : Bool = true, notifications : Bool = true, links : Bool = true,
+  def serve(view : View, *, title : Bool = true, app_id : Bool = true, notifications : Bool = true, links : Bool = true,
             actions : Bool = true, size : Bool = true) : Nil
     term = view.terminal
     if title
@@ -164,7 +164,7 @@ class Tesserula::Window
     # It ended in the meantime.
   end
 
-  private def perform(action : Terminal::WindowAction, view : Terminal::View) : Nil
+  private def perform(action : Terminal::WindowAction, view : View) : Nil
     case action
     in .iconify?                                                  then minimize
     in .deiconify?, .raise?, .focus?                              then @surface.request_attention

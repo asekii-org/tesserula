@@ -11,6 +11,7 @@ require "../../src/tesserula/window"
 # `TESSERULA_SHOTS=DIR` saves a screenshot at the end of each example.
 
 private alias Terminal = Tesserula::Terminal
+private alias View = Tesserula::View
 private alias Grid = Tesserula::Grid
 private alias Mods = Poltergeist::Mods
 
@@ -66,7 +67,7 @@ private class App
 
   getter session : Poltergeist::Nested
   getter surface = Grid::Surface.new(theme: Grid::Theme.new(foreground: "#ffffff", background: "#000000", cursor: "#808080"))
-  getter view : Terminal::View
+  getter view : View
   getter window : Tesserula::Window
   getter typed = [] of String
   getter opened = [] of String
@@ -88,7 +89,7 @@ private class App
 
   def initialize(@session)
     region = @surface.root.add("shell") { |w, h| {0, TOP, w, Math.max(h - 2 * TOP, 1)} }
-    @view = Terminal::View.new(region)
+    @view = View.new(region)
     @view.on_link { |link| @opened << link.uri }
     region.on(Grid::Event::Text) do |ev|
       @typed << ev.text

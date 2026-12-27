@@ -925,7 +925,7 @@ module Tesserula::Grid
     end
 
     # Starts a frame at *now* (milliseconds): moves glides, runs the
-    # `#before_frame` blocks (where a `Terminal::View` draws) and
+    # `#before_frame` blocks (where a `View` draws) and
     # the `#on_frame` blocks, and marks the surface clean.
     #
     # A window calls it and `#end_frame` for each frame. Headless code and

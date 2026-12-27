@@ -4,13 +4,13 @@ require "../vt"
 require "./runner/tmux_panes"
 
 module Tesserula::VT
-  # Runs a program in a `Terminal::View`: what the program writes is read as
+  # Runs a program in a `View`: what the program writes is read as
   # escape sequences, and keys, text, pastes, the mouse and focus go to it as
   # the bytes it expects.
   #
   # ```
   # surface = Tesserula::Grid::Surface.new(80, 24)
-  # view = Tesserula::Terminal::View.new(surface.root)
+  # view = Tesserula::View.new(surface.root)
   # window = Tesserula::Window.new(surface)
   # window.serve(view)
   # runner = Tesserula::VT::Runner.new(view).start
@@ -31,7 +31,7 @@ module Tesserula::VT
     # Milliseconds after mirrored output until the history is compressed.
     private COMPACT_MS = 1000
 
-    getter view : Terminal::View
+    getter view : View
     getter emulator : Emulator
     getter program : Program
     # Returns the records of programs that reported how to resume them
@@ -59,8 +59,12 @@ module Tesserula::VT
     @compact_timer : Grid::Timer?
 
     # Connects *view* to a new `Emulator` with *options* and a `Program`;
-    # `#start` starts it.
-    def initialize(@view : Terminal::View, options : Emulator::Options = Emulator::Options.new)
+    # `#start` starts it. Programs see the name and version of tesserula unless
+    # *options* name another terminal.
+    def initialize(@view : View, options : Emulator::Options = Emulator::Options.new)
+      if options.name == Emulator::Options.new.name
+        options = options.copy_with(name: "tesserula", version: Tesserula::VERSION)
+      end
       @emulator = Emulator.new(@view.terminal, options)
       @program = Program.new(@view)
       @emulator.on_output { |bytes| answer(bytes) }

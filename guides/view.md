@@ -1,6 +1,6 @@
 # The view
 
-`Terminal::View` draws a terminal in a region and handles what a user does with
+`View` draws a terminal in a region and handles what a user does with
 the text: selecting, searching, scrolling, clicking links. Other input goes to
 the region's handlers.
 
@@ -115,17 +115,17 @@ and the pointer is a hand, over plain URLs while Ctrl is held.
 ## Badge
 
 `term.badge = "\\(user.branch)"` shows the badge, its variables filled in,
-faint over the top right; see [User variables and badge](protocols/user_vars.md).
+faint over the top right; see [User variables and badge](https://github.com/asekii-org/vtutil/blob/main/guides/protocols/user_vars.md).
 
 ## Progress
 
 The progress a program reports (`report_status`, OSC 7501 or OSC 9;4) shows as a
-line along the top; see [Program status](protocols/program_status.md).
+line along the top; see [Program status](https://github.com/asekii-org/vtutil/blob/main/guides/protocols/program_status.md).
 
 ## Remote and root output
 
 Rows output over ssh or with sudo, as programs mark them (OSC 3008), get a
-blue or red tint; see [Contexts](protocols/contexts.md).
+blue or red tint; see [Contexts](https://github.com/asekii-org/vtutil/blob/main/guides/protocols/contexts.md).
 
 ## Looks
 

@@ -1,5 +1,5 @@
 name: tesserula
-version: 0.12.0
+version: 0.13.0
 
 authors:
   - shpeckman
@@ -7,14 +7,17 @@ authors:
 description: |
   An embeddable terminal drawn on the GPU and driven from Crystal: styled
   text, cursor and editing, hyperlinks, sized text, glyphs, images and
-  smooth scrolling through a typed API instead of escape sequences, and an
-  emulator that reads those of xterm, DEC and kitty to run programs.
+  smooth scrolling through a typed API instead of escape sequences, and
+  programs run in it through the emulator of vtutil.
 
 crystal: ">= 1.22.0"
 
 license: MIT
 
 dependencies:
+  vtutil:
+    github: asekii-org/vtutil
+    version: "~> 0.1.0"
   unicode_width:
     github: asekii-org/unicode_width
     version: "~> 1.0"

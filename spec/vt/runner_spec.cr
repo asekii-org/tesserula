@@ -5,7 +5,7 @@ require "../../src/tesserula/vt/runner"
 
 private def rig
   surface = Tesserula::Grid::Surface.new(20, 5)
-  view = Tesserula::Terminal::View.new(surface.root)
+  view = Tesserula::View.new(surface.root)
   runner = Tesserula::VT::Runner.new(view)
   surface.root.focus
   {surface, runner}
@@ -113,7 +113,7 @@ describe Tesserula::VT::Runner do
 
   it "names the terminal to its program and hands it to another image" do
     surface = Tesserula::Grid::Surface.new(20, 5)
-    view = Tesserula::Terminal::View.new(surface.root)
+    view = Tesserula::View.new(surface.root)
     options = Tesserula::VT::Emulator::Options.new(name: "asekii", version: "9.9")
     runner = Tesserula::VT::Runner.new(view, options)
     runner.resume = Tesserula::Resume::Records.new
@@ -133,7 +133,7 @@ describe Tesserula::VT::Runner do
     token = runner.emulator.resume_token
     fd, pid = runner.hand_off.not_nil!
 
-    view2 = Tesserula::Terminal::View.new(Tesserula::Grid::Surface.new(20, 5).root)
+    view2 = Tesserula::View.new(Tesserula::Grid::Surface.new(20, 5).root)
     runner2 = Tesserula::VT::Runner.new(view2)
     records = runner2.resume = Tesserula::Resume::Records.new
     runner2.adopt(fd, pid, token: token)
@@ -213,7 +213,7 @@ describe Tesserula::VT::Runner do
 
   it "keeps the mirrored prompt when it takes the mirrored size" do
     surface = Tesserula::Grid::Surface.new(20, 6)
-    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
+    runner = Tesserula::VT::Runner.new(Tesserula::View.new(surface.root))
     runner.connect(->(bytes : Bytes) { }, ->(cols : Int32, rows : Int32) { })
     runner.receive("above\r\n\e]133;A\a$ abc")
     runner.mirror_size(30, 8)
@@ -224,7 +224,7 @@ describe Tesserula::VT::Runner do
 
   it "reports whether the window is iconified and the screen's size" do
     surface = Tesserula::Grid::Surface.new(20, 6)
-    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root))
+    runner = Tesserula::VT::Runner.new(Tesserula::View.new(surface.root))
     runner.connect(->(bytes : Bytes) { }, ->(cols : Int32, rows : Int32) { })
     sent = [] of String
     runner.emulator.on_output { |bytes| sent << String.new(bytes) }
@@ -238,7 +238,7 @@ describe Tesserula::VT::Runner do
   it "asks the user before a program sends files" do
     surface = Tesserula::Grid::Surface.new(20, 6)
     options = Tesserula::VT::Emulator::Options.new(file_transfer: true)
-    runner = Tesserula::VT::Runner.new(Tesserula::Terminal::View.new(surface.root), options)
+    runner = Tesserula::VT::Runner.new(Tesserula::View.new(surface.root), options)
     asked = [] of String
     surface.confirmer = ->(question : String, answer : Proc(Bool, Nil)) { asked << question; answer.call(true); true }
     sent = [] of String
@@ -252,7 +252,7 @@ describe Tesserula::VT::Runner do
     surface = Tesserula::Grid::Surface.new(20, 6)
     a = surface.root.add("a") { |w, h| {0, 0, w, h // 2} }
     b = surface.root.add("b") { |w, h| {0, h // 2, w, h - h // 2} }
-    view = Tesserula::Terminal::View.new(a)
+    view = Tesserula::View.new(a)
     runner = Tesserula::VT::Runner.new(view)
     sent = [] of String
     runner.emulator.on_output { |bytes| sent << String.new(bytes) }

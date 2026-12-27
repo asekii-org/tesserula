@@ -1,8 +1,7 @@
 require "./tesserula/base"
 require "./tesserula/render"
 require "./tesserula/grid"
-require "./tesserula/term"
-require "./tesserula/term/view"
+require "./tesserula/view"
 
 # An embeddable terminal drawn on the GPU and driven from Crystal.
 #

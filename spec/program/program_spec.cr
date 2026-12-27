@@ -7,14 +7,14 @@ private alias Grid = Tesserula::Grid
 # A host that waits for what the surface watches, as a window does.
 private class Host
   getter surface = Grid::Surface.new(30, 5)
-  getter view : Tesserula::Terminal::View
+  getter view : Tesserula::View
   getter program : Program
   getter output = IO::Memory.new
   getter exits = [] of Process::Status?
   @watched = {} of Int32 => Grid::Ready
 
   def initialize
-    @view = Tesserula::Terminal::View.new(@surface.root)
+    @view = Tesserula::View.new(@surface.root)
     @program = Program.new(@view)
     @surface.watcher = ->(fd : Int32, ready : Grid::Ready?) do
       ready ? (@watched[fd] = ready) : @watched.delete(fd)

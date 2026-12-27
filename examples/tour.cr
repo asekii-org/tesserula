@@ -10,6 +10,7 @@ require "../src/tesserula"
 require "../src/tesserula/window"
 
 alias Terminal = Tesserula::Terminal
+alias View = Tesserula::View
 alias Pen = Tesserula::Terminal::Pen
 
 # A picture of *width* x *height* pixels, fading between two colors.
@@ -29,7 +30,7 @@ end
 PROMPT = "> "
 
 surface = Tesserula::Grid::Surface.new(80, 26)
-view = Terminal::View.new(surface.root)
+view = View.new(surface.root)
 window = Tesserula::Window.new(surface, title: "tesserula", cells: {80, 26})
 term = view.terminal
 
