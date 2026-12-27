@@ -115,6 +115,25 @@ describe "images" do
   end
 end
 
+# A *size* x *size* texture with the bytes *px*, exported. NVIDIA exports no
+# one- or two-channel textures, so there an RGBA8 one holds the same bytes.
+private def export_plane(egl, format, layout, size, px)
+  id = 0_u32
+  GL.gen_textures(1, pointerof(id))
+  GL.bind_texture(GL::TEXTURE_2D, id)
+  type = px.size // (size * size * (layout == GL::RG ? 2 : 1)) == 2 ? GL::UNSIGNED_SHORT : GL::UNSIGNED_BYTE
+  GL.tex_image2d(GL::TEXTURE_2D, 0, format, size, size, 0, layout, type, px.to_unsafe.as(Void*))
+  GL.finish
+  image, buf = begin
+    egl.export(id)
+  rescue GfxUtil::EGL::Error
+    GL.tex_image2d(GL::TEXTURE_2D, 0, GL::RGBA8, px.size // size // 4, size, 0, GL::RGBA, GL::UNSIGNED_BYTE, px.to_unsafe.as(Void*))
+    GL.finish
+    egl.export(id)
+  end
+  {id, image, buf}
+end
+
 describe Grid::Texture do
   it "writes parts, clipped, and counts versions" do
     tex = Grid::Texture.new(4, 2)
@@ -150,34 +169,33 @@ describe Grid::Texture do
     end
   end
 
-  it "converts an NV12 dma-buf to RGB" do
-    surface = Grid::Surface.new
-    render(surface, 320, 160) do |embed, frame, egl|
-      planes = [{GL::R8, GL::RED, 8, Bytes.new(64, 63_u8)},
-                {GL::RG8, GL::RG, 4, Bytes.new(32) { |i| i.even? ? 102_u8 : 240_u8 }}].map do |(fmt, layout, size, px)|
-        id = 0_u32
-        GL.gen_textures(1, pointerof(id))
-        GL.bind_texture(GL::TEXTURE_2D, id)
-        GL.pixel_storei(GL::UNPACK_ALIGNMENT, 1)
-        GL.tex_image2d(GL::TEXTURE_2D, 0, fmt, size, size, 0, layout, GL::UNSIGNED_BYTE, px.to_unsafe.as(Void*))
-        GL.finish
-        image, buf = egl.export(id)
-        {id, image, buf}
+  # Red in BT.709 limited range: 8-bit samples, or 10-bit ones in the high
+  # bits of 16.
+  {
+    "NV12" => { {GL::R8, GL::RED, 8, Bytes.new(64, 63_u8)},
+               {GL::RG8, GL::RG, 4, Bytes.new(32) { |i| i.even? ? 102_u8 : 240_u8 }} },
+    "P010" => { {GL::R16, GL::RED, 8, Bytes.new(128) { |i| i.even? ? 0_u8 : 63_u8 }},
+               {GL::RG16, GL::RG, 4, Bytes.new(64) { |i| {0_u8, 102_u8, 0_u8, 240_u8}[i % 4] }} },
+  }.each do |fourcc, data|
+    it "converts a #{fourcc} dma-buf to RGB" do
+      surface = Grid::Surface.new
+      render(surface, 320, 160) do |embed, frame, egl|
+        planes = data.map { |(format, layout, size, px)| export_plane(egl, format, layout, size, px) }
+        bufs = planes.map(&.[2])
+        dmabuf = Grid::Dmabuf.new(Grid::Dmabuf.fourcc(fourcc),
+          bufs.map { |b| Grid::Dmabuf::Plane.new(b.planes[0].fd, b.planes[0].offset, b.planes[0].stride) }.to_a,
+          bufs[0].modifier, Grid::Dmabuf::Matrix::BT709)
+        tex = Grid::Texture.new(8, 8, dmabuf)
+        planes.each do |(id, image, buf)|
+          buf.close
+          egl.destroy(image)
+          GL.delete_textures(1, pointerof(id))
+        end
+        surface.root.draw { |p| p.image(2, 1, 4, 2, tex, Grid::Fit::Stretch) }
+        shot, _ = frame.call(0)
+        tex.error.should be_nil
+        red?(at(shot, 320, 4 * embed.cell_width, 2 * embed.cell_height)).should be_true
       end
-      bufs = planes.map(&.[2])
-      dmabuf = Grid::Dmabuf.new(Grid::Dmabuf.fourcc("NV12"),
-        bufs.map { |b| Grid::Dmabuf::Plane.new(b.planes[0].fd, b.planes[0].offset, b.planes[0].stride) },
-        bufs[0].modifier, Grid::Dmabuf::Matrix::BT709)
-      tex = Grid::Texture.new(8, 8, dmabuf)
-      planes.each do |(id, image, buf)|
-        buf.close
-        egl.destroy(image)
-        GL.delete_textures(1, pointerof(id))
-      end
-      surface.root.draw { |p| p.image(2, 1, 4, 2, tex, Grid::Fit::Stretch) }
-      shot, _ = frame.call(0)
-      tex.error.should be_nil
-      red?(at(shot, 320, 4 * embed.cell_width, 2 * embed.cell_height)).should be_true
     end
   end
 
