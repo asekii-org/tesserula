@@ -96,7 +96,7 @@ class Host
     @state = {} of String => String
     @poller = Poller.new
     @surface = Grid::Surface.new(100, 30)
-    @view = Tesserula::Terminal::View.new(@surface.root)
+    @view = Tesserula::View.new(@surface.root)
     @embed = Grid::BufferEmbed.new(@surface, Grid::Font.new("monospace", 12.0))
     @runner = Tesserula::VT::Runner.new(@view)
     connect_embed

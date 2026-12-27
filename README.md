@@ -3,9 +3,10 @@
 An embeddable terminal for Crystal, drawn on the GPU and driven by method
 calls. What programs do with escape sequences is a typed API here: styled text,
 cursor and editing, history, hyperlinks, images and animation, vector glyphs,
-smooth scrolling, the clipboard, notifications. `tesserula/vt` adds what runs
-programs: it reads the escape sequences of xterm, DEC and kitty into those calls
-and sends programs their keyboard, mouse, pastes and reports.
+smooth scrolling, the clipboard, notifications. The terminal itself and the
+emulator that reads programs' escape sequences come from
+[vtutil](https://github.com/asekii-org/vtutil), which works without a window;
+tesserula draws them, feeds them input and runs programs in them.
 
 ## Installation
 
@@ -27,7 +28,7 @@ require "tesserula"
 require "tesserula/window"
 
 surface = Tesserula::Grid::Surface.new
-view = Tesserula::Terminal::View.new(surface.root)
+view = Tesserula::View.new(surface.root)
 term = view.terminal
 
 term.write("error", Tesserula::Terminal::Pen.new(fg: "tomato", bold: true))
@@ -52,15 +53,15 @@ dialog, menu, panel, wallpaper and more.
 ## Guides
 
 - [Getting started](guides/getting_started.md): a first window, input, threads
-- [The terminal](guides/terminal.md): text, cursor, editing, screens, history
+- [The terminal](https://github.com/asekii-org/vtutil/blob/main/guides/terminal.md): text, cursor, editing, screens, history
 - [Images, glyphs and smooth scrolling](guides/graphics.md)
 - [The view](guides/view.md): selection, search, copy mode, scrolling, looks
 - [Custom shaders](guides/shaders.md): effects over the window, as in kitty
 - [The host](guides/host.md): title, notifications, clipboard, marks, events
 - [Programs](guides/programs.md): a program on a pseudo-terminal, resume reports
-- [Escape sequences](guides/vt.md): a program's escape sequences read into calls
+- [Escape sequences](guides/vt.md): a shell or any other program in a window
 - [Embedding](guides/embedding.md): in an OpenGL app or a toolkit of your own
-- [Protocols](guides/protocols.md): which call stands for which escape sequence
+- [Protocols](https://github.com/asekii-org/vtutil/blob/main/guides/protocols.md): which call stands for which escape sequence
 
 `crystal docs` builds the API reference. [AGENTS.md](AGENTS.md) sums up the shard
 for coding agents and tells how to work on it.

@@ -586,7 +586,7 @@ class Host
   @row_height : Float64
 
   def initialize(@outer : Outer, @argv : Array(String)?)
-    @view = Tesserula::Terminal::View.new(@surface.root)
+    @view = Tesserula::View.new(@surface.root)
     @embed = Grid::BufferEmbed.new(@surface, Grid::Font.new("monospace", 12.0))
     # How high a row is at scale 1, to match the outer terminal's.
     @row_height = @embed.cell_height / @embed.scale

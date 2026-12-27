@@ -5,6 +5,7 @@
 require "../src/tesserula"
 
 alias Terminal = Tesserula::Terminal
+alias View = Tesserula::View
 alias Grid = Tesserula::Grid
 alias GL = Tesserula::Render::GL
 
@@ -13,17 +14,17 @@ RUN = 400.0
 
 # The cases: what is done to the terminal before each frame.
 CASES = {
-  "one character" => ->(view : Terminal::View, i : Int32) { view.terminal.write(i % 80 == 79 ? '\r' : 'x') },
-  "one line"      => ->(view : Terminal::View, i : Int32) { view.terminal.write("line #{i} of the output\n") },
-  "whole screen"  => ->(view : Terminal::View, i : Int32) do
+  "one character" => ->(view : View, i : Int32) { view.terminal.write(i % 80 == 79 ? '\r' : 'x') },
+  "one line"      => ->(view : View, i : Int32) { view.terminal.write("line #{i} of the output\n") },
+  "whole screen"  => ->(view : View, i : Int32) do
     view.terminal.move_to(0, 0)
     row = String.build { |io| view.terminal.cols.times { |x| io << ('!'.ord + (x + i) % 90).chr } }
     view.terminal.rows.times { |y| view.terminal.move_to(0, y); view.terminal.write(row) }
   end,
-  "selection" => ->(view : Terminal::View, i : Int32) do
+  "selection" => ->(view : View, i : Int32) do
     view.terminal.extend_selection(i % view.terminal.cols, i % view.terminal.rows)
   end,
-  "search" => ->(view : Terminal::View, i : Int32) { view.terminal.search_next(i.even?); nil },
+  "search" => ->(view : View, i : Int32) { view.terminal.search_next(i.even?); nil },
 }
 
 egl = Tesserula::Render::EGL.new
@@ -31,7 +32,7 @@ egl.make_current
 
 { {80, 24}, {240, 67}, {480, 135} }.each do |cols, rows|
   surface = Grid::Surface.new(cols, rows)
-  view = Terminal::View.new(surface.root)
+  view = View.new(surface.root)
   embed = Grid::GLEmbed.new(surface, Grid::Font.new("monospace", 12.0), padding: 0)
   width, height = cols * embed.cell_width, rows * embed.cell_height
   embed.resize(width, height)

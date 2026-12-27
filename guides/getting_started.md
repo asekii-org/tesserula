@@ -4,13 +4,15 @@
 
 | Require               | Gives                                                                    |
 |-----------------------|--------------------------------------------------------------------------|
-| `tesserula`           | `Terminal`, `Terminal::View` and the grid with its embeds                |
-| `tesserula/term`      | only `Terminal`: a screen without drawing, for tests and tools           |
+| `tesserula`           | `Terminal`, `View` and the grid with its embeds                          |
 | `tesserula/window`    | `Window`, a Wayland window showing a surface                             |
 | `tesserula/program`   | `Program`, a program on a pseudo-terminal ([Programs](programs.md))      |
 | `tesserula/vt`        | `VT::Emulator`, which reads escape sequences ([Escape sequences](vt.md)) |
 | `tesserula/vt/runner` | `VT::Runner`: a program in a view, read by an emulator                   |
-| `tesserula/vt/report` | `VT::Report`: status and resume reports, for programs                    |
+
+A screen without drawing, for tests and tools, is `Terminal` alone: require
+[vtutil](https://github.com/asekii-org/vtutil), or its `vtutil/vt/report` for the
+status and resume reports a program sends.
 
 Building an app compiles shaders with `slangc` from
 [Slang](https://github.com/shader-slang/slang/releases). It takes the one named in
@@ -27,7 +29,7 @@ Running an app needs a GPU driver with OpenGL 4.3.
 - A `Terminal` holds the text, the cursor and everything else a terminal knows.
   You change it with method calls.
 - A `Grid::Surface` is a grid of cells made of `Grid::Region`s.
-- A `Terminal::View` shows a terminal in a region and gives it the region's size.
+- A `View` shows a terminal in a region and gives it the region's size.
 - A `Window` or an embed (see [Embedding](embedding.md)) puts the surface on the
   screen and feeds it input.
 
@@ -35,7 +37,7 @@ Running an app needs a GPU driver with OpenGL 4.3.
 
 ```crystal
 surface = Tesserula::Grid::Surface.new
-view = Tesserula::Terminal::View.new(surface.root)
+view = Tesserula::View.new(surface.root)
 term = view.terminal
 term.write("Hello\n> ")
 
@@ -84,8 +86,8 @@ A region can hold others. Each view takes one:
 ```crystal
 left = surface.root.add("left") { |width, height| {0, 0, width // 2, height} }
 right = surface.root.add("right") { |width, height| {width // 2, 0, width - width // 2, height} }
-logs = Tesserula::Terminal::View.new(left)
-shell = Tesserula::Terminal::View.new(right)
+logs = Tesserula::View.new(left)
+shell = Tesserula::View.new(right)
 ```
 
 Make one `Window` per process: the connection to the compositor belongs to one

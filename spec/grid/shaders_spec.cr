@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/tesserula/term/view"
+require "../../src/tesserula/view"
 
 private alias Grid = Tesserula::Grid
 private alias Render = Tesserula::Render
@@ -121,7 +121,7 @@ describe "custom shaders of an embed" do
   it "hear the bell and the alternate screen of a terminal" do
     {"bell-in-window", "alternate-screen-enter"}.each do |event|
       host do |h|
-        view = Tesserula::Terminal::View.new(h.surface.root)
+        view = Tesserula::View.new(h.surface.root)
         h.shaders = group("add_tenth", "animation_start #{event}\nanimation_duration 1000")
         plain = h.update.not_nil!
         h.surface.update do
