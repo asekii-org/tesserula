@@ -58,8 +58,9 @@ module Tesserula::Render
     end
 
     # Returns the pipeline *name*, compiled: a `.pipeline` file, or a single
-    # `.slang` shader, by path or by name in *dirs*. Needs `slangc` (`PATH`
-    # or `SLANGC`) unless the shaders are cached. Raises `Error`.
+    # `.slang` shader, by path or by name in *dirs*. Needs `slangc`:
+    # the one `SLANGC` names, one beside the program, the one a build
+    # downloaded, or one on `PATH`. Raises `Error`.
     def self.load(name : String, dirs : Enumerable(::Path | String) = default_dirs) : ShaderPipeline
       dirs = dirs.map { |dir| ::Path.new(dir.to_s) }
       unless name.ends_with?(".slang")

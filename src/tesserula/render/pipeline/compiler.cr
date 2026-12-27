@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "gfxutil/gl/slang_compiler"
 
 module Tesserula::Render
   class ShaderPipeline
@@ -59,9 +60,9 @@ module Tesserula::Render
       end
 
       private def compiler : String
-        name = ENV["SLANGC"]?.presence || "slangc"
-        Process.find_executable(name) ||
-          raise Error.new("custom shaders need the Slang compiler: #{name} not found (set SLANGC)")
+        GfxUtil::GL::SlangCompiler.path
+      rescue error : GfxUtil::GL::SlangCompiler::Error
+        raise Error.new("custom shaders need the Slang compiler: #{error.message}")
       end
 
       private def cache_dir : ::Path

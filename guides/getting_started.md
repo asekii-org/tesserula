@@ -12,9 +12,14 @@
 | `tesserula/vt/runner` | `VT::Runner`: a program in a view, read by an emulator                   |
 | `tesserula/vt/report` | `VT::Report`: status and resume reports, for programs                    |
 
-Building an app compiles shaders, so it needs `slangc` from
-[Slang](https://github.com/shader-slang/slang/releases) on `PATH` or named in
-`SLANGC`. Running it needs a GPU driver with OpenGL 4.3.
+Building an app compiles shaders with `slangc` from
+[Slang](https://github.com/shader-slang/slang/releases). It takes the one named in
+`SLANGC` or found on `PATH`. Without either, the first build downloads about 30 MB
+from GitHub, checks its SHA-256 and keeps it in `~/.cache/gfxutil/slangc`. Crystal
+shows nothing meanwhile, so that build only looks slow. The download works on Linux
+with glibc, on x86_64 and aarch64, and needs `curl`, `tar` and `sha256sum`.
+
+Running an app needs a GPU driver with OpenGL 4.3.
 
 ## The parts
 
