@@ -13,9 +13,18 @@ window.shaders = [] of Tesserula::Render::ShaderPipeline # off again
 `load` takes a path or a name. A name is looked up in
 `$XDG_CONFIG_HOME/tesserula/shaders` (`~/.config/tesserula/shaders`), or in the
 directories you pass, first as `NAME.pipeline`, then as `NAME.slang`. It
-compiles with `slangc` (`PATH` or `SLANGC`) and keeps the result in
-`~/.cache/tesserula/shaders`, so call it before the window shows. It raises
-`ShaderPipeline::Error` for a mistake in a file. Several pipelines run in order.
+compiles with `slangc` and keeps the result in `~/.cache/tesserula/shaders`, so
+call it before the window shows. It raises `ShaderPipeline::Error` for a mistake in
+a file, or without `slangc`. Several pipelines run in order.
+
+`slangc` is the one `SLANGC` names, one beside your program, the one a build
+downloaded, or one on `PATH`. A running program never downloads it, so ship it with
+an app that loads custom shaders. This puts it and its libraries into `dist/bin`
+and `dist/lib`, for a program in `dist/bin`:
+
+```sh
+crystal run lib/gfxutil/tools/slangc.cr -- dist
+```
 
 An app that embeds a surface sets `Embed#shaders=` instead.
 

@@ -28,7 +28,9 @@ calls. Linux only. The
   `surface.update { }`. Handlers, actions and timers are on it.
 - One `Window` per process, one view per terminal and region.
 - Enum arguments autocast: `term.erase_display(:all)`.
-- Building an app needs `slangc` (`PATH` or `SLANGC`).
+- Building an app needs `slangc`: `SLANGC`, else the one a build downloaded, else
+  `PATH`, else the build downloads it once (gfxutil's `GL::SlangCompiler`). A
+  running program never downloads it.
 
 | Want                                  | Use                                              |
 |---------------------------------------|--------------------------------------------------|

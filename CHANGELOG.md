@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.0] - 2026-12-27
+
+### Added
+
+- download slangc when none is installed
+
+### Fixed
+
+- import NV12 and P010 video on NVIDIA
+
 ## [0.10.2] - 2026-12-27
 
 ### Fixed

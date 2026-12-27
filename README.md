@@ -16,8 +16,9 @@ dependencies:
 ```
 
 Needs Linux, Crystal 1.22, the development files of EGL, FreeType, HarfBuzz and
-Fontconfig (for windows also Wayland and xkbcommon), and the Slang compiler
-`slangc` on `PATH` or in `SLANGC` when an app is built.
+Fontconfig (for windows also Wayland and xkbcommon). Building an app also takes
+the Slang compiler `slangc`: without one, the first build downloads it from
+GitHub (about 30 MB, kept in `~/.cache/gfxutil/slangc`).
 
 ## Usage
 

@@ -1,5 +1,5 @@
 name: tesserula
-version: 0.10.2
+version: 0.11.0
 
 authors:
   - shpeckman
@@ -20,7 +20,7 @@ dependencies:
     version: "~> 1.0"
   gfxutil:
     github: asekii-org/gfxutil
-    version: "~> 0.2.0"
+    version: "~> 0.2.2"
   fenestra:
     github: asekii-org/fenestra
     version: "~> 0.5.2"
