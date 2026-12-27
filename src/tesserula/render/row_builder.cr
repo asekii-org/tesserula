@@ -1,4 +1,4 @@
-require "unicode_width"
+require "unicodeutil"
 require "./gfx"
 require "./glyphs/glyph_cache"
 require "./scene"
@@ -48,7 +48,7 @@ module Tesserula::Render
   # backgrounds, shaped runs, sprites, decorations. No GL of its own.
   class RowBuilder
     private SHAPES_MAX          = 4096
-    private CELLS               = UnicodeWidth::Policy.new
+    private CELLS               = UnicodeUtil::Cells::Policy.new
     private VARIATION_SELECTORS = 0xFE00_u32..0xFE0F_u32
 
     @cells = [] of Ink
@@ -126,8 +126,8 @@ module Tesserula::Render
 
     private def emoji?(cp : UInt32) : Bool
       return true if 0x1F1E6 <= cp <= 0x1F1FF
-      props = UnicodeWidth.props(cp)
-      props.pictographic? && CELLS.cells(props) == 2
+      props = UnicodeUtil.properties(cp)
+      props.extended_pictographic? && CELLS.cells(props) == 2
     end
 
     # Shapes the row in runs of cells sharing a style and a face; a run

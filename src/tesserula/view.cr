@@ -935,7 +935,7 @@ module Tesserula
       shape = shape(style)
       blink = style.default? ? @region.surface.theme.cursor_blink? || t.mode?(Terminal::Mode::CursorBlink) : style.blinking?
       unless @preedit.empty?
-        x = Math.min(x + UnicodeWidth.of(@preedit.byte_slice(0, @preedit_cursor)), t.cols - 1)
+        x = Math.min(x + UnicodeUtil::Cells.of(@preedit.byte_slice(0, @preedit_cursor)), t.cols - 1)
         shape = Grid::CursorShape::Bar
       end
       colors = t.colors

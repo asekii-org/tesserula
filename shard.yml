@@ -10,17 +10,17 @@ description: |
   smooth scrolling through a typed API instead of escape sequences, and
   programs run in it through the emulator of vtutil.
 
-crystal: ">= 1.22.0"
+crystal: ">= 1.22.3"
 
 license: MIT
 
 dependencies:
   vtutil:
     github: asekii-org/vtutil
-    version: "~> 0.1.0"
-  unicode_width:
-    github: asekii-org/unicode_width
-    version: "~> 1.0"
+    version: "~> 0.1.1"
+  unicodeutil:
+    github: asekii-org/unicodeutil
+    version: "~> 0.2.0"
   gfxutil:
     github: asekii-org/gfxutil
     version: "~> 0.2.2"
