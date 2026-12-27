@@ -48,6 +48,8 @@ three buffers and waits when all are out.
 
 `crystal run examples/terminal-browser.cr` is a whole host: a shell in a browser
 tab, with input, clipboard, damage and a loop.
+`crystal run examples/terminal-in-terminal.cr` does the same inside a terminal with
+kitty graphics, such as kitty, konsole or `examples/shell.cr`.
 
 ## When to draw
 
