@@ -28,6 +28,8 @@ class Tesserula::Render::Textures
   # Textures the planes of a YUV dma-buf are imported into, and the
   # vertex array of the conversion pass.
   @planes = StaticArray(UInt32, 2).new(0_u32)
+  # Which of the names in `YUV` the driver takes for chroma planes.
+  @chroma = 0
   @vao = 0_u32
 
   def next_frame : Nil
@@ -102,11 +104,13 @@ class Tesserula::Render::Textures
     b[0].to_u32 | b[1].to_u32 << 8 | b[2].to_u32 << 16 | b[3].to_u32 << 24
   end
 
-  # The YUV formats converted on the GPU: the formats to import the luma
-  # and chroma planes as, and the scale of the sampled values.
+  # The YUV formats converted on the GPU: the format to import the luma
+  # plane as, those to try for the chroma plane, and the scale of the
+  # sampled values. NVIDIA's driver takes two-channel planes only under the
+  # RG names, Mesa's only under the GR ones; both sample the same bytes.
   private YUV = {
-    code("NV12") => {code("R8  "), code("GR88"), 1.0},
-    code("P010") => {code("R16 "), code("GR32"), 65535.0 / 65472.0},
+    code("NV12") => {code("R8  "), {code("GR88"), code("RG88")}, 1.0},
+    code("P010") => {code("R16 "), {code("GR32"), code("RG32")}, 65535.0 / 65472.0},
   }
 
   # Converts the YUV dma-buf *img* shows into its texture, when it is one
@@ -153,7 +157,7 @@ class Tesserula::Render::Textures
         plane_filter(GL::NEAREST)
         GL.active_texture(GL::TEXTURE1)
         GL.bind_texture(GL::TEXTURE_2D, @planes[1])
-        EGL.attach(Dmabuf.new(chroma, buf.modifier, [buf.planes[1]]), (w + 1) // 2, (h + 1) // 2)
+        attach_chroma(chroma, buf, (w + 1) // 2, (h + 1) // 2)
         plane_filter(GL::LINEAR)
         target.bind
         {GL::SCISSOR_TEST, GL::BLEND, GL::DEPTH_TEST, GL::STENCIL_TEST, GL::CULL_FACE, GL::FRAMEBUFFER_SRGB}.each { |cap| GL.disable(cap) }
@@ -171,6 +175,18 @@ class Tesserula::Render::Textures
       filter(t.pixelated)
       GL.generate_mipmap(GL::TEXTURE_2D) unless t.pixelated
       t.version = ver
+    end
+  end
+
+  # Attaches the chroma plane of *buf* under the name the driver takes,
+  # starting with the one that worked last.
+  private def attach_chroma(names : {UInt32, UInt32}, buf : Dmabuf, w : Int32, h : Int32) : Nil
+    planes = [buf.planes[1]]
+    begin
+      EGL.attach(Dmabuf.new(names[@chroma], buf.modifier, planes), w, h)
+    rescue EGL::Error
+      EGL.attach(Dmabuf.new(names[1 - @chroma], buf.modifier, planes), w, h)
+      @chroma = 1 - @chroma
     end
   end
 
