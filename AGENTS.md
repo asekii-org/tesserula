@@ -120,6 +120,7 @@ crystal run --release bench/frames.cr     # time per frame
 crystal run examples/tour.cr              # look at it
 crystal run examples/shell.cr -- htop     # a program through the emulator
 crystal run examples/terminal-browser.cr  # an embed, shown by a browser
+crystal run examples/terminal-in-terminal.cr # an embed, shown by a terminal with kitty graphics
 ```
 
 - Specs draw on the GPU: EGL with dma-buf export and a color emoji font.
