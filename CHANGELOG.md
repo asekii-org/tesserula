@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.12.0] - 2026-12-27
+
+### Added
+
+- add an example of every window type
+
 ## [0.11.0] - 2026-12-27
 
 ### Added
