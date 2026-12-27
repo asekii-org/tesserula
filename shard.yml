@@ -1,5 +1,5 @@
 name: tesserula
-version: 0.13.1
+version: 0.13.2
 
 authors:
   - shpeckman
@@ -17,7 +17,7 @@ license: MIT
 dependencies:
   vtutil:
     github: asekii-org/vtutil
-    version: "~> 0.1.1"
+    version: "~> 0.2.0"
   unicodeutil:
     github: asekii-org/unicodeutil
     version: "~> 0.2.0"

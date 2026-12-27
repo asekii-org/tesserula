@@ -7,10 +7,10 @@ mouse, pastes and reports. vtutil's guides tell
 [how to use it without a window](https://github.com/asekii-org/vtutil/blob/main/guides/vt.md) and
 [which call stands for which sequence](https://github.com/asekii-org/vtutil/blob/main/guides/protocols.md).
 
-| Require               | Gives                                                           |
-|-----------------------|-----------------------------------------------------------------|
-| `tesserula/vt`        | `VT::Emulator`: bytes in, terminal calls and replies out        |
-| `tesserula/vt/runner` | `VT::Runner`: an emulator and a `Program` on a `View`           |
+| Require               | Gives                                                    |
+|-----------------------|----------------------------------------------------------|
+| `tesserula/vt`        | `VT::Emulator`: bytes in, terminal calls and replies out |
+| `tesserula/vt/runner` | `VT::Runner`: an emulator and a `Program` on a `View`    |
 
 ## A shell in a window
 

@@ -65,16 +65,16 @@ term.clear_search
 
 ## Copy mode
 
-| Keys                                      | Do                                        |
-|-------------------------------------------|-------------------------------------------|
-| `h` `j` `k` `l`, arrows, `w` `b` `e`      | move; a count before repeats: `5j`        |
-| `0` `^` `$`, `gg` `G`, `H` `M` `L`        | go to ends of the row, text and view      |
-| `ctrl+u` `ctrl+d` `ctrl+b` `ctrl+f`       | move by half and whole views              |
-| `[` `]`                                   | go to prompts (see [The host](host.md))   |
-| `v` `V` `ctrl+v`                          | select characters, lines, a block         |
-| `/` `?`, `n` `N`                          | search down and up, next and previous     |
-| `y`, Return                               | copy and leave                            |
-| Escape, `q`                               | drop the selection or leave; leave        |
+| Keys                                 | Do                                      |
+|--------------------------------------|-----------------------------------------|
+| `h` `j` `k` `l`, arrows, `w` `b` `e` | move; a count before repeats: `5j`      |
+| `0` `^` `$`, `gg` `G`, `H` `M` `L`   | go to ends of the row, text and view    |
+| `ctrl+u` `ctrl+d` `ctrl+b` `ctrl+f`  | move by half and whole views            |
+| `[` `]`                              | go to prompts (see [The host](host.md)) |
+| `v` `V` `ctrl+v`                     | select characters, lines, a block       |
+| `/` `?`, `n` `N`                     | search down and up, next and previous   |
+| `y`, Return                          | copy and leave                          |
+| Escape, `q`                          | drop the selection or leave; leave      |
 
 `term.start_copy_mode`, `move_copy_cursor` and `select_from_copy_cursor` do the
 same from code. While the prompt or copy mode is open, keys and text do not reach

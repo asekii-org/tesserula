@@ -32,15 +32,15 @@ The [guides](guides/getting_started.md) explain each part; read the one you need
   `PATH`, else the build downloads it once (gfxutil's `GL::SlangCompiler`). A
   running program never downloads it.
 
-| Want                                  | Use                                              |
-|---------------------------------------|--------------------------------------------------|
-| styled text                           | `write(text, Pen.new(fg: 1, bold: true))`        |
-| many changes in one frame             | `term.update { }`                                |
-| clear                                 | `erase_display(:all)` and `move_to(0, 0)`        |
-| an image                              | `place_image(Image.read(path), cols: 20)`        |
-| a status line                         | `write_status { }`; again on `Event::Resized`    |
-| read the screen in a test             | `row_text(y)`, `cell(x, y)`, `text`              |
-| the call for an escape sequence       | [vtutil's protocols](https://github.com/asekii-org/vtutil/blob/main/guides/protocols.md) |
+| Want                            | Use                                                                                      |
+|---------------------------------|------------------------------------------------------------------------------------------|
+| styled text                     | `write(text, Pen.new(fg: 1, bold: true))`                                                |
+| many changes in one frame       | `term.update { }`                                                                        |
+| clear                           | `erase_display(:all)` and `move_to(0, 0)`                                                |
+| an image                        | `place_image(Image.read(path), cols: 20)`                                                |
+| a status line                   | `write_status { }`; again on `Event::Resized`                                            |
+| read the screen in a test       | `row_text(y)`, `cell(x, y)`, `text`                                                      |
+| the call for an escape sequence | [vtutil's protocols](https://github.com/asekii-org/vtutil/blob/main/guides/protocols.md) |
 
 Test code that writes to a terminal without a window:
 
@@ -54,15 +54,15 @@ term.row_text(0) # => "ok"
 
 ### Layout
 
-| Path                         | Holds                                                         |
-|------------------------------|---------------------------------------------------------------|
-| `src/tesserula/base.cr`      | includes vtutil's types in `Tesserula`                        |
-| `src/tesserula/view/`        | selection, search, copy mode, scrolling of `View`             |
-| `src/tesserula/grid/`        | surface, regions, events, actions, embeds                     |
-| `src/tesserula/render/`      | GPU drawing: glyphs, sprites, atlases, passes, Slang shaders  |
-| `src/tesserula/window/`      | `Window#serve`, notifications, recolored pointers             |
-| `src/tesserula/program/`     | `Program`, `PTY`, resume records and rules                    |
-| `src/tesserula/vt/`          | `VT::Runner` and the panes of tmux in control mode            |
+| Path                     | Holds                                                        |
+|--------------------------|--------------------------------------------------------------|
+| `src/tesserula/base.cr`  | includes vtutil's types in `Tesserula`                       |
+| `src/tesserula/view/`    | selection, search, copy mode, scrolling of `View`            |
+| `src/tesserula/grid/`    | surface, regions, events, actions, embeds                    |
+| `src/tesserula/render/`  | GPU drawing: glyphs, sprites, atlases, passes, Slang shaders |
+| `src/tesserula/window/`  | `Window#serve`, notifications, recolored pointers            |
+| `src/tesserula/program/` | `Program`, `PTY`, resume records and rules                   |
+| `src/tesserula/vt/`      | `VT::Runner` and the panes of tmux in control mode           |
 
 `grid/` and `render/` must not require `view.cr`. `vt.cr` requires only vtutil;
 only `vt/runner.cr` and `vt/runner/` require the grid and `program/`.

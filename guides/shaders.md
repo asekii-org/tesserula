@@ -70,37 +70,37 @@ shaders vignette
 endgroup
 ```
 
-| Directive                         | Does                                                     |
-|-----------------------------------|----------------------------------------------------------|
-| `startgroup`, `endgroup`          | hold shaders that run together, each on the last's output |
-| `shaders NAME...`                 | the shaders of the group                                 |
-| `var TYPE NAME = VALUE`           | sets a `static const` of the shaders                     |
-| `animation_start EVENT \| EVENT`  | runs the group from an event on                          |
-| `animation_stop EVENT`            | ends it at an event; `never` keeps it running            |
-| `animation_toggle EVENT`          | starts and ends it with the same event                   |
-| `animation_duration MS`           | how long progress takes from 0 to 1                      |
-| `animation_step MS`               | time between frames, 50 by default; 0 draws no frames of its own |
-| `animation_loops`, `animation_curve`, `animation_reverse` | repeat, ease and turn back progress |
-| `attach`                          | shares the animation of the group before                 |
-| `viewport_pos`, `viewport_size`   | draw to a part of the output                             |
-| `textures a b persist`            | extra textures; `persist` keeps its content between frames |
-| `output_texture NAME`             | draws to such a texture instead of the screen            |
+| Directive                                                 | Does                                                             |
+|-----------------------------------------------------------|------------------------------------------------------------------|
+| `startgroup`, `endgroup`                                  | hold shaders that run together, each on the last's output        |
+| `shaders NAME...`                                         | the shaders of the group                                         |
+| `var TYPE NAME = VALUE`                                   | sets a `static const` of the shaders                             |
+| `animation_start EVENT \| EVENT`                          | runs the group from an event on                                  |
+| `animation_stop EVENT`                                    | ends it at an event; `never` keeps it running                    |
+| `animation_toggle EVENT`                                  | starts and ends it with the same event                           |
+| `animation_duration MS`                                   | how long progress takes from 0 to 1                              |
+| `animation_step MS`                                       | time between frames, 50 by default; 0 draws no frames of its own |
+| `animation_loops`, `animation_curve`, `animation_reverse` | repeat, ease and turn back progress                              |
+| `attach`                                                  | shares the animation of the group before                         |
+| `viewport_pos`, `viewport_size`                           | draw to a part of the output                                     |
+| `textures a b persist`                                    | extra textures; `persist` keeps its content between frames       |
+| `output_texture NAME`                                     | draws to such a texture instead of the screen                    |
 
 A group without `animation_start` always runs.
 
 ## Events
 
-| Event                                              | Comes when                            |
-|----------------------------------------------------|---------------------------------------|
-| `pointer-left-button-press`                        | the left button goes down             |
-| `os-window-focus-in`, `os-window-focus-out`        | the window gets or loses the keyboard |
-| `window-focus-in`, `window-focus-out`              | the same, one window has one terminal |
-| `bell-in-window`                                   | a terminal rings, `bell`              |
-| `user-activity`, `user-idle`                       | input comes, or none for 15 s         |
-| `cursor-trail-move`, `cursor-trail-stop`           | the cursor moves, its trail arrives   |
-| `command-start`, `command-finish`                  | `mark_output`, `mark_command_finished` |
-| `alternate-screen-enter`, `alternate-screen-exit`  | the terminal changes screens          |
-| `tab-change`, `user:NAME`                          | you send them                         |
+| Event                                             | Comes when                             |
+|---------------------------------------------------|----------------------------------------|
+| `pointer-left-button-press`                       | the left button goes down              |
+| `os-window-focus-in`, `os-window-focus-out`       | the window gets or loses the keyboard  |
+| `window-focus-in`, `window-focus-out`             | the same, one window has one terminal  |
+| `bell-in-window`                                  | a terminal rings, `bell`               |
+| `user-activity`, `user-idle`                      | input comes, or none for 15 s          |
+| `cursor-trail-move`, `cursor-trail-stop`          | the cursor moves, its trail arrives    |
+| `command-start`, `command-finish`                 | `mark_output`, `mark_command_finished` |
+| `alternate-screen-enter`, `alternate-screen-exit` | the terminal changes screens           |
+| `tab-change`, `user:NAME`                         | you send them                          |
 
 Send an event yourself, for example to turn an effect on and off with a key when
 the group has `animation_toggle user:rain`:

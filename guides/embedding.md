@@ -3,10 +3,10 @@
 `Window` is one host for a surface. With an embed, your app is the host: it owns
 the window, the loop and the input.
 
-| Embed         | Draws into                               | For                               |
-|---------------|------------------------------------------|-----------------------------------|
-| `GLEmbed`     | a framebuffer of your OpenGL context     | games, editors, GL toolkits       |
-| `BufferEmbed` | dma-bufs, readable as pixels             | Wayland, Vulkan, everything else  |
+| Embed         | Draws into                           | For                              |
+|---------------|--------------------------------------|----------------------------------|
+| `GLEmbed`     | a framebuffer of your OpenGL context | games, editors, GL toolkits      |
+| `BufferEmbed` | dma-bufs, readable as pixels         | Wayland, Vulkan, everything else |
 
 ## In an OpenGL app
 
