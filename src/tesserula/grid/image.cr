@@ -1,4 +1,4 @@
-require "gridutil/image"
+require "gridutil"
 
 module Tesserula::Grid
   # How `Painter#image` fits an image into its block of cells.

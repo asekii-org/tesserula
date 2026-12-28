@@ -1,4 +1,4 @@
-require "gridutil/style"
+require "gridutil"
 
 module Tesserula::Grid
   # Where text sits in the space it is given.

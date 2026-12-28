@@ -1,4 +1,4 @@
-require "gridutil/font"
+require "gridutil"
 
 module Tesserula::Grid
   # The font a surface is drawn in.
