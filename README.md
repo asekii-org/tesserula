@@ -6,7 +6,9 @@ cursor and editing, history, hyperlinks, images and animation, vector glyphs,
 smooth scrolling, the clipboard, notifications. The terminal itself and the
 emulator that reads programs' escape sequences come from
 [vtutil](https://github.com/asekii-org/vtutil), which works without a window;
-tesserula draws them, feeds them input and runs programs in them.
+tesserula draws them, feeds them input and runs programs in them. To draw a grid
+without a terminal, use [gridutil](https://github.com/asekii-org/gridutil), which
+draws tesserula's.
 
 ## Installation
 
