@@ -83,6 +83,7 @@ only `vt/runner.cr` and `vt/runner/` require the grid and `program/`.
 - What a terminal wants from its host is an event, in vtutil's `term/events.cr`:
   add it to `AnyEvent` there, handle it here in `View#heard` or `Window#serve`, and list it in
   `guides/host.md`.
+- Every guide starts with front matter: `title`, `description` and `tags`.
 - Only the thread of `Window#run` talks to the compositor: wrap calls of
   `@native` in hooks with `here { }`.
 - A commented `private def` inside a `record ... do` block breaks `crystal docs`

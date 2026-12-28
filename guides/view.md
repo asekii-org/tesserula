@@ -1,3 +1,9 @@
+---
+title: The view
+description: Select, search, copy, scroll and follow links in a terminal, and set how it looks.
+tags: [view, selection, search, copy-mode, scroll, links]
+---
+
 # The view
 
 `View` draws a terminal in a region and handles what a user does with

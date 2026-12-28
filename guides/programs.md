@@ -1,3 +1,9 @@
+---
+title: Programs
+description: Run a program on a pseudo-terminal, keep it over an upgrade, and start it again later.
+tags: [programs, pty, resume]
+---
+
 # Programs
 
 `require "tesserula/program"` runs a program on a pseudo-terminal as large as

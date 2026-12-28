@@ -1,3 +1,9 @@
+---
+title: Images, glyphs and smooth scrolling
+description: Place images in a terminal, register vector glyphs, and scroll by less than a row.
+tags: [images, glyphs, scroll]
+---
+
 # Images, glyphs and smooth scrolling
 
 ## Images

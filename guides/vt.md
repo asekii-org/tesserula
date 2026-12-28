@@ -1,3 +1,9 @@
+---
+title: Escape sequences
+description: Run a shell or any other program in a view, its escape sequences read by an emulator.
+tags: [emulator, escape-sequences, shell, programs]
+---
+
 # Escape sequences
 
 `Tesserula::VT` runs programs in a view. Its `Emulator`, from

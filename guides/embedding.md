@@ -1,3 +1,9 @@
+---
+title: Embedding
+description: Host a surface in your own window and loop, through an OpenGL framebuffer or dma-bufs.
+tags: [embedding, opengl, dma-buf, input]
+---
+
 # Embedding
 
 `Window` is one host for a surface. With an embed, your app is the host: it owns

@@ -1,3 +1,9 @@
+---
+title: Getting started
+description: Open a first window with a terminal, read input, show several terminals, and use threads.
+tags: [window, terminal, view, input, threads]
+---
+
 # Getting started
 
 ## What to require
