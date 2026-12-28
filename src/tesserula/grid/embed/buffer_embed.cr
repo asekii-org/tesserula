@@ -1,3 +1,5 @@
+require "gridutil/buffer_pool"
+
 module Tesserula::Grid
   # Returns an embed that draws into dma-bufs of its own GL context and
   # hands them to the host to show, for hosts that composite textures
@@ -47,67 +49,18 @@ module Tesserula::Grid
       getter layer : Layer?
 
       # :nodoc:
-      getter buffer : Buffer
+      getter buffer : ::GridUtil::Buffer
 
       # :nodoc:
-      def initialize(@buffer : Buffer, @damage : Array(Rect)?, @layer : Layer? = nil)
+      getter pool : ::GridUtil::BufferPool
+
+      # :nodoc:
+      def initialize(@pool, @buffer : ::GridUtil::Buffer, @damage : Array(Rect)?, @layer : Layer? = nil)
         @width = @buffer.width
         @height = @buffer.height
         @fourcc = @buffer.dmabuf.fourcc
         @modifier = @buffer.dmabuf.modifier
         @planes = @buffer.dmabuf.planes.map { |p| Plane.new(p.fd, p.offset, p.stride) }
-      end
-    end
-
-    # :nodoc:
-    # A texture exported as a dma-buf and the framebuffer that draws it.
-    class Buffer
-      @@made = Atomic(UInt64).new(0_u64)
-
-      # A number no other buffer of the process has, to tell them apart.
-      getter id : UInt64 = @@made.add(1_u64) &+ 1
-      getter width : Int32
-      getter height : Int32
-      getter texture = 0_u32
-      getter framebuffer = 0_u32
-      getter image : Render::LibEGL::Image
-      getter dmabuf : Render::Dmabuf
-      # Frames since this buffer was drawn: 0 never.
-      property age = 0
-      property? held = false
-
-      # The texture is exported before the framebuffer is attached:
-      # drivers (iris) otherwise give a buffer the compositor cannot read.
-      def initialize(egl : Render::EGL, @width : Int32, @height : Int32)
-        GL.gen_textures(1, pointerof(@texture))
-        GL.bind_texture(GL::TEXTURE_2D, @texture)
-        GL.tex_image2d(GL::TEXTURE_2D, 0, GL::RGBA8, @width, @height, 0, GL::RGBA, GL::UNSIGNED_BYTE, nil)
-        GL.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MIN_FILTER, GL::NEAREST)
-        GL.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MAG_FILTER, GL::NEAREST)
-        @image, @dmabuf = Buffer.export(egl, @texture)
-        GL.gen_framebuffers(1, pointerof(@framebuffer))
-        GL.bind_framebuffer(GL::FRAMEBUFFER, @framebuffer)
-        GL.framebuffer_texture2d(GL::FRAMEBUFFER, GL::COLOR_ATTACHMENT0, GL::TEXTURE_2D, @texture, 0)
-        status = GL.check_framebuffer_status(GL::FRAMEBUFFER)
-        unless status == GL::FRAMEBUFFER_COMPLETE
-          free(egl)
-          raise Error.new("framebuffer incomplete (0x#{status.to_s(16)})")
-        end
-      end
-
-      protected def self.export(egl : Render::EGL, texture : UInt32) : {Render::LibEGL::Image, Render::Dmabuf}
-        egl.export(texture)
-      rescue ex
-        GL.delete_textures(1, pointerof(texture))
-        raise Error.new("dma-buf export failed: #{ex.message}", ex)
-      end
-
-      def free(egl : Render::EGL) : Nil
-        GL.delete_framebuffers(1, pointerof(@framebuffer)) if @framebuffer != 0
-        egl.destroy(@image)
-        GL.delete_textures(1, pointerof(@texture))
-        @dmabuf.close
-        @framebuffer = @texture = 0_u32
       end
     end
 
@@ -117,8 +70,7 @@ module Tesserula::Grid
     getter buffers : Int32
 
     @egl : Render::EGL
-    @pool = [] of Buffer
-    @lock = Mutex.new
+    @pool : ::GridUtil::BufferPool
     @frame_block : Proc(Frame, Nil)? = nil
     @closed = false
     # The frame is drawn here, rows bottom first as OpenGL draws, then
@@ -131,15 +83,18 @@ module Tesserula::Grid
     # The layers shown apart as `#on_apart` last told.
     @places = [] of Apart
     @outputs = {} of Layer => Output
-    # Buffers of layers no longer shown apart, freed once given back.
-    @retired = [] of Buffer
+    # Pools of layers no longer shown apart, freed once given back.
+    @retired = [] of ::GridUtil::BufferPool
 
     # The buffers and canvas of a layer shown apart.
     private class Output
-      getter pool = [] of Buffer
+      getter pool : ::GridUtil::BufferPool
       property canvas : GL::Framebuffer? = nil
       # Whether the layer changed since its last frame.
       property? stale = true
+
+      def initialize(@pool)
+      end
     end
 
     # Makes an embed for *surface* drawn in *font*, the cells *padding*
@@ -151,6 +106,7 @@ module Tesserula::Grid
       raise ArgumentError.new("need 2 buffers or more") if @buffers < 2
       @egl = BufferEmbed.egl
       @egl.make_current
+      @pool = ::GridUtil::BufferPool.new(@egl, @buffers)
       GL.load { |name| Render::LibEGL.eglGetProcAddress(name).as(Void*) } unless GL.loaded?
       super(surface, font, padding)
     end
@@ -179,8 +135,8 @@ module Tesserula::Grid
       places = nil
       @egl.make_current
       @surface.synchronize do
-        @lock.synchronize { free_retired }
-        buf = acquire(@pool, @width, @height, @buffers)
+        @retired.reject!(&.drain?)
+        buf = @pool.acquire(@width, @height)
         @starved = buf.nil?
         unless buf
           @surface.run_timers
@@ -195,17 +151,13 @@ module Tesserula::Grid
         latest = renderer.changed(1)
         if latest && latest.empty? && !@redraw
           # The surface looks as it did: no frame, but the buffers age.
-          @lock.synchronize { @pool.each { |b| b.age += 1 if b.age > 0 } }
+          @pool.frame
         else
           rects = @redraw ? nil : renderer.changed(buf.age)
           @redraw = false
-          blit(canvas, buf, rects)
-          @lock.synchronize do
-            @pool.each { |b| b.age += 1 if b.age > 0 && !b.same?(buf) }
-            buf.age = 1
-            buf.held = true
-          end
-          frames << Frame.new(buf, Embed.rects(rects))
+          buf.copy(canvas, rects)
+          @pool.frame(buf)
+          frames << Frame.new(@pool, buf, Embed.rects(rects))
         end
         GL.finish unless frames.empty?
       end
@@ -225,7 +177,7 @@ module Tesserula::Grid
 
     # Gives *frame*'s buffer back to draw into; any thread may call it.
     def recycle(frame : Frame) : Nil
-      @lock.synchronize { frame.buffer.held = false }
+      frame.pool.release(frame.buffer)
       @waker.try &.call
     end
 
@@ -234,18 +186,7 @@ module Tesserula::Grid
     # `#recycle`.
     def pixels(frame : Frame) : Bytes
       @egl.make_current
-      bytes = GL.read_rgba(frame.width, frame.height, frame.buffer.framebuffer, unpremultiply: true)
-      # The buffer is top row first already; `read_rgba` flipped it.
-      stride = frame.width * 4
-      row = Bytes.new(stride)
-      (frame.height // 2).times do |y|
-        top = bytes[y * stride, stride]
-        bottom = bytes[(frame.height - 1 - y) * stride, stride]
-        row.copy_from(top)
-        top.copy_from(bottom)
-        bottom.copy_from(row)
-      end
-      bytes
+      frame.buffer.pixels
     end
 
     def close : Nil
@@ -253,13 +194,10 @@ module Tesserula::Grid
       @closed = true
       @egl.make_current
       @surface.synchronize do
-        @lock.synchronize do
-          @pool.each &.free(@egl)
-          @pool.clear
-          @outputs.each_value { |o| o.pool.each &.free(@egl) }
-          @retired.each &.free(@egl)
-          @retired.clear
-        end
+        @pool.close
+        @outputs.each_value(&.pool.close)
+        @retired.each(&.close)
+        @retired.clear
         @outputs.each_value { |o| o.canvas.try &.delete }
         @outputs.clear
         @canvas.try &.delete
@@ -290,40 +228,6 @@ module Tesserula::Grid
       end
     end
 
-    # Copies *rects* (nil: all) of *canvas* into *buf*, upside down.
-    private def blit(canvas : GL::Framebuffer, buf : Buffer, rects : Array(Render::Rect)?) : Nil
-      h = buf.height
-      GL.bind_framebuffer(GL::READ_FRAMEBUFFER, canvas.id)
-      GL.bind_framebuffer(GL::DRAW_FRAMEBUFFER, buf.framebuffer)
-      GL.disable(GL::SCISSOR_TEST)
-      (rects || [Render::Rect.new(0, 0, buf.width, h)]).each do |r|
-        GL.blit_framebuffer(r.x, h - r.bottom, r.right, h - r.y, r.x, r.bottom, r.right, r.y,
-          GL::COLOR_BUFFER_BIT, GL::NEAREST)
-      end
-      GL.bind_framebuffer(GL::FRAMEBUFFER, 0)
-    end
-
-    # A free buffer of *pool* of *width* x *height*: buffers of other sizes
-    # that are not held go, a new one is made while there are fewer than
-    # *most*.
-    private def acquire(pool : Array(Buffer), width : Int32, height : Int32, most : Int32) : Buffer?
-      @lock.synchronize do
-        pool.reject! do |b|
-          stale = b.width != width || b.height != height
-          b.free(@egl) if stale && !b.held?
-          stale && !b.held?
-        end
-        if free = pool.select { |b| !b.held? && b.width == width && b.height == height }.min_by? { |b| b.age == 0 ? Int32::MAX : b.age }
-          return free
-        end
-        return if width <= 0 || height <= 0
-        return if pool.count { |b| b.width == width && b.height == height } >= most
-        buf = Buffer.new(@egl, width, height)
-        pool << buf
-        buf
-      end
-    end
-
     # Matches the outputs to the layers *renderer* shows apart; returns
     # their places when they changed.
     private def places(renderer : Renderer) : Array(Apart)?
@@ -333,10 +237,10 @@ module Tesserula::Grid
       @outputs.reject! do |l, o|
         next false if list.any?(&.layer.same?(l))
         o.canvas.try &.delete
-        @lock.synchronize { o.pool.each { |b| b.held? ? @retired << b : b.free(@egl) } }
+        @retired << o.pool unless o.pool.drain?
         true
       end
-      list.each { |a| @outputs[a.layer] ||= Output.new }
+      list.each { |a| @outputs[a.layer] ||= Output.new(::GridUtil::BufferPool.new(@egl, 2)) }
       return if list == @places
       @places = list
     end
@@ -348,7 +252,7 @@ module Tesserula::Grid
         next unless o = @outputs[a.layer]?
         o.stale = true if a.fresh
         next unless o.stale?
-        next unless buf = acquire(o.pool, a.place.w, a.place.h, 2)
+        next unless buf = o.pool.acquire(a.place.w, a.place.h)
         canvas = o.canvas
         if canvas.nil?
           canvas = o.canvas = GL::Framebuffer.new(a.place.w, a.place.h, GL::NEAREST)
@@ -356,19 +260,10 @@ module Tesserula::Grid
           canvas.resize(a.place.w, a.place.h)
         end
         renderer.draw_apart(a, canvas.id)
-        blit(canvas, buf, nil)
-        @lock.synchronize { buf.held = true }
+        buf.copy(canvas, nil)
+        o.pool.frame(buf)
         o.stale = false
-        frames << Frame.new(buf, nil, a.layer)
-      end
-    end
-
-    # Frees the retired buffers given back; call it holding `@lock`.
-    private def free_retired : Nil
-      @retired.reject! do |b|
-        next false if b.held?
-        b.free(@egl)
-        true
+        frames << Frame.new(o.pool, buf, nil, a.layer)
       end
     end
 
