@@ -1,8 +1,0 @@
-require "./sprites/block"
-require "./sprites/box"
-require "./sprites/braille"
-require "./sprites/branch"
-require "./sprites/decorations"
-require "./sprites/legacy"
-require "./sprites/powerline"
-require "./sprites/supplement"

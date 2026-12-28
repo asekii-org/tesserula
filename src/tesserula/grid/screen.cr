@@ -82,7 +82,7 @@ module Tesserula::Grid
         @generation = styles.generation
         @looks.clear
       end
-      (@looks.size...styles.size).each { |id| @looks << look(styles[id.to_u16], theme) }
+      (@looks.size...styles.size).each { |id| @looks << styles[id.to_u16].cell(theme) }
       @cw = cw
       @ch = ch
       @clear = clear == 0 ? 0_u32 : clear | 0xff000000_u32
@@ -108,19 +108,6 @@ module Tesserula::Grid
       @rows = rows
       @inks = Slice(Ink).new(cols * rows, Ink.new)
       @owners = Slice(Int32).new(cols * rows, -1)
-    end
-
-    # The ink of style *s*: colors packed, reverse video applied.
-    private def look(s : Style, theme : Theme) : Ink
-      fg = theme.rgba(s.fg)
-      bg = theme.rgba(s.bg, background: true)
-      attr = s.attr
-      if attr.reverse?
-        fg, bg = (bg == 0 ? theme.background_rgba | 0xff000000_u32 : bg), fg
-        attr &= ~Attr::Reverse
-      end
-      ul = s.underline_color.try { |c| theme.rgba(c) } || 0_u32
-      Ink.new(attr: attr, fg: fg, bg: bg, ul: ul, overline: s.overline?)
     end
 
     private def draw(r : Region, x0 : Int32, y0 : Int32, x1 : Int32, y1 : Int32) : Nil
