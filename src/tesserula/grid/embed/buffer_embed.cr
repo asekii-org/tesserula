@@ -1,4 +1,4 @@
-require "gridutil/buffer_pool"
+require "gridutil"
 
 module Tesserula::Grid
   # Returns an embed that draws into dma-bufs of its own GL context and
