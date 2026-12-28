@@ -26,6 +26,13 @@ and `dist/lib`, for a program in `dist/bin`:
 crystal run lib/gfxutil/tools/slangc.cr -- dist
 ```
 
+Shaders that belong to your app need none of this when they are compiled with it.
+The path is relative to the source file:
+
+```crystal
+window.shaders = [Tesserula::Render::ShaderPipeline.embed("shaders/vignette.slang")]
+```
+
 An app that embeds a surface sets `Embed#shaders=` instead.
 
 ## A shader

@@ -24,6 +24,9 @@ dependencies:
   gfxutil:
     github: asekii-org/gfxutil
     version: "~> 0.2.2"
+  gridutil:
+    github: asekii-org/gridutil
+    version: "~> 0.1.0"
   fenestra:
     github: asekii-org/fenestra
     version: "~> 0.6.0"

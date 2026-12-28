@@ -54,17 +54,17 @@ term.row_text(0) # => "ok"
 
 ### Layout
 
-| Path                     | Holds                                                        |
-|--------------------------|--------------------------------------------------------------|
-| `src/tesserula/base.cr`  | includes vtutil's types in `Tesserula`                       |
-| `src/tesserula/view/`    | selection, search, copy mode, scrolling of `View`            |
-| `src/tesserula/grid/`    | surface, regions, events, actions, embeds                    |
-| `src/tesserula/render/`  | GPU drawing: glyphs, sprites, atlases, passes, Slang shaders |
-| `src/tesserula/window/`  | `Window#serve`, notifications, recolored pointers            |
-| `src/tesserula/program/` | `Program`, `PTY`, resume records and rules                   |
-| `src/tesserula/vt/`      | `VT::Runner` and the panes of tmux in control mode           |
+| Path                      | Holds                                              |
+|---------------------------|----------------------------------------------------|
+| `src/tesserula/base.cr`   | includes vtutil's types in `Tesserula`             |
+| `src/tesserula/view/`     | selection, search, copy mode, scrolling of `View`  |
+| `src/tesserula/grid/`     | surface, regions, events, actions, embeds          |
+| `src/tesserula/render.cr` | names gridutil's renderer `Tesserula::Render`      |
+| `src/tesserula/window/`   | `Window#serve`, notifications, recolored pointers  |
+| `src/tesserula/program/`  | `Program`, `PTY`, resume records and rules         |
+| `src/tesserula/vt/`       | `VT::Runner` and the panes of tmux in control mode |
 
-`grid/` and `render/` must not require `view.cr`. `vt.cr` requires only vtutil;
+`grid/` must not require `view.cr`. `vt.cr` requires only vtutil;
 only `vt/runner.cr` and `vt/runner/` require the grid and `program/`.
 
 ### Rules
@@ -72,6 +72,11 @@ only `vt/runner.cr` and `vt/runner/` require the grid and `program/`.
 - What concerns the terminal, the emulator or a protocol is changed in vtutil,
   with its spec and guide there. Release vtutil first, then raise its version
   in `shard.yml`.
+- How glyphs, passes and custom shaders draw, and `Style`, `Theme`, `Font` and
+  `Image`, are changed in [gridutil](https://github.com/asekii-org/gridutil), with
+  its specs there. Release gridutil first, then raise its version in `shard.yml`.
+- Write a region's cells through `Canvas#set`, `#row`, `#fill` or `#clear`, never
+  through `#cells`: rows not stamped as written are not drawn again.
 - A view draws in `Surface#before_frame`, rows with `RowFlags::Dirty` only. What
   changes without the terminal changing needs `redraw`, or a flag checked in
   `View#draw`.
@@ -105,5 +110,5 @@ crystal run examples/window-types.cr         # a grid as every kind of window, o
   pointer: wlroots crashes on an invisible one.
 - `shard.override.yml` (not in git) points dependencies at local checkouts.
 
-The render and grid layers were copied from asekii; fixes do not flow between
-them by themselves.
+The grid layer was copied from asekii; fixes do not flow between them by
+themselves.

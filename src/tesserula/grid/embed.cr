@@ -1,20 +1,12 @@
-module Tesserula::Grid
-  # Returns the font a surface is drawn in: *family* a fontconfig pattern,
-  # *size* in points, *features* OpenType features in HarfBuzz syntax
-  # (`"-liga"` turns ligatures off).
-  # A font for a surface's cells: *features* in HarfBuzz syntax, and
-  # *line_height* scaling the height the font gives a line.
-  record Font, family : String = "monospace", size : Float64 = 12.0, features : Array(String) = [] of String,
-    line_height : Float64 = 1.0 do
-    # :nodoc:
-    def options : Render::Font::Options
-      Render::Font::Options.new(family, size, features: features,
-        adjust_cell_height: Render::Font::Adjust.new((line_height - 1.0) * 100, true))
-    end
-  end
+require "gridutil/font"
 
-  # Returns a rectangle in pixels, *y* down from the top.
-  record Rect, x : Int32, y : Int32, width : Int32, height : Int32
+module Tesserula::Grid
+  # The font a surface is drawn in.
+  alias Font = ::GridUtil::Font
+  # A rectangle in pixels, *y* down from the top.
+  alias Rect = ::GridUtil::Rect
+  # Raised when fonts, GL or buffers cannot be set up.
+  alias Error = ::GridUtil::Error
 
   # Returns what draws a `Surface` into pixels for a host application and
   # takes the host's input for it.
@@ -33,11 +25,6 @@ module Tesserula::Grid
     # Returns the device pixels per logical pixel.
     getter scale = 1.0
 
-    # One FreeType library for the process: `Render::Font::Cache` shares
-    # collections, which keep the library they were opened with, between
-    # embeds.
-    @@library : Render::LibFT::Library*? = nil
-    @@library_lock = Mutex.new
     @fonts : Render::Font::Collection
     @renderer : Renderer? = nil
     @waker : Proc(Nil)? = nil
@@ -402,9 +389,9 @@ module Tesserula::Grid
 
     # Releases the fonts; GL resources go with `#close` of the subclass.
     protected def close_fonts : Nil
-      @stale.each { |f| Render::Font::Cache.release(f) }
+      @stale.each { |f| ::GridUtil::Fonts.release(f) }
       @stale.clear
-      Render::Font::Cache.release(@fonts)
+      ::GridUtil::Fonts.release(@fonts)
     end
 
     # Draws a frame into *framebuffer*, rows bottom first, which holds the
@@ -420,7 +407,7 @@ module Tesserula::Grid
       end
       unless renderer.fonts.same?(@fonts)
         renderer.fonts = @fonts
-        @stale.each { |f| Render::Font::Cache.release(f) }
+        @stale.each { |f| ::GridUtil::Fonts.release(f) }
         @stale.clear
       end
       renderer.resize(@width, @height, @padding, @scale)
@@ -459,16 +446,6 @@ module Tesserula::Grid
     protected def close_renderer : Nil
       @renderer.try &.close
       @renderer = nil
-    end
-
-    protected def self.library : Render::LibFT::Library*
-      @@library_lock.synchronize do
-        @@library ||= begin
-          ft = Pointer(Render::LibFT::Library).null
-          raise Error.new("FreeType does not start") unless Render::LibFT.FT_Init_FreeType(pointerof(ft)) == 0
-          ft
-        end
-      end
     end
 
     # Tells the shaders what the surface looks like now and hands them the
@@ -529,26 +506,17 @@ module Tesserula::Grid
     # Returns the width and height in pixels of a cell of *font* at
     # *scale* device pixels per logical pixel.
     def self.cell_size(font : Font, scale : Float64 = 1.0) : {Int32, Int32}
-      fonts = Render::Font::Cache.acquire(library, font.options, 0.0, scale)
-      begin
-        {fonts.metrics.cell_width, fonts.metrics.cell_height}
-      ensure
-        Render::Font::Cache.release(fonts)
-      end
+      font.cell_size(scale)
     end
 
     private def load_fonts : Render::Font::Collection
-      Render::Font::Cache.acquire(Embed.library, @font.options, 0.0, @scale)
+      ::GridUtil::Fonts.acquire(@font, @scale)
     end
 
     private def reload_fonts : Nil
       old = @fonts
       @fonts = load_fonts
-      @renderer ? @stale << old : Render::Font::Cache.release(old)
+      @renderer ? @stale << old : ::GridUtil::Fonts.release(old)
     end
-  end
-
-  # Returns an error setting up fonts, GL or buffers.
-  class Error < Exception
   end
 end

@@ -1,11 +1,4 @@
 module Tesserula::Grid
-  # Shapes of a region's text cursor.
-  enum CursorShape : UInt8
-    Block
-    Bar
-    Underline
-  end
-
   # Returns the colors a mouse pointer shows in: its body in *foreground*, its
   # outline in *background*.
   record PointerColors, foreground : Palette::RGB, background : Palette::RGB

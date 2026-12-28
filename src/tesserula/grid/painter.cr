@@ -138,10 +138,7 @@ module Tesserula::Grid
       @canvas.pictures << Picture.new(x, y, w, h, image.image, fit, {x.to_f, y.to_f, w.to_f, h.to_f})
       return if tag == 0
       h.times do |dy|
-        w.times do |dx|
-          i = (y + dy) * @canvas.cols + x + dx
-          @canvas.cells[i] = @canvas.cells[i].copy_with(tag: tag)
-        end
+        @canvas.row(y + dy)[x, w].map!(&.copy_with(tag: tag))
       end
     end
 

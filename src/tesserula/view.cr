@@ -520,7 +520,7 @@ module Tesserula
     private def draw_rows(canvas : Grid::Canvas, t : Terminal, full : Bool) : Nil
       if full
         canvas.blocks.clear
-        canvas.cells.fill(Grid::Cell.new(style: grid_style(Terminal::Style::DEFAULT)))
+        canvas.fill(Grid::Cell.new(style: grid_style(Terminal::Style::DEFAULT)))
         @links.clear
         @link_tags.clear
       end
@@ -568,7 +568,8 @@ module Tesserula
       canvas.blocks.reject! { |block| block.top == y }
       cols = Math.min(ref.page.cols, canvas.cols)
       if (ref.flags & Terminal::RowFlags::SIZE).none?
-        cols.times { |x| canvas.cells[y * canvas.cols + x] = grid_cell(canvas, ref, x, y, marks ? marks[x] : Mark::None) }
+        row = canvas.row(y)
+        cols.times { |x| row[x] = grid_cell(canvas, ref, x, y, marks ? marks[x] : Mark::None) }
       else
         draw_double(canvas, y, ref, cols, marks)
       end
@@ -576,7 +577,7 @@ module Tesserula
 
     # Copies row *ref* of double width or height: each cell takes two.
     private def draw_double(canvas : Grid::Canvas, y : Int32, ref : Terminal::Ref, cols : Int32, marks : Slice(Mark)?) : Nil
-      row = canvas.cells[y * canvas.cols, canvas.cols]
+      row = canvas.row(y)
       row.fill(Grid::Cell.new(style: grid_style(Terminal::Style::DEFAULT)))
       flags = ref.flags
       (cols // 2).times do |i|
