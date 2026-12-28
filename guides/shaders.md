@@ -1,3 +1,9 @@
+---
+title: Custom shaders
+description: Draw screen filters, backgrounds and effects over a window with Slang shaders, as in kitty.
+tags: [shaders, slang, animation, kitty]
+---
+
 # Custom shaders
 
 Custom shaders draw over the finished picture of a window: a screen filter, an

@@ -1,3 +1,9 @@
+---
+title: The host
+description: Handle what a terminal asks for, such as its title, notifications, clipboard, pointer and marks.
+tags: [events, notifications, clipboard, marks]
+---
+
 # The host
 
 What a terminal asks of the program around it arrives as an event:
