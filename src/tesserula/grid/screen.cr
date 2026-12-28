@@ -270,35 +270,12 @@ module Tesserula::Grid
         r1 = {y1, (by + bh + @ch - 1) // @ch, p.y + p.rows - dy}.min
         next if c0 >= c1 || r0 >= r1
         if s = slide_at(idx, c0, r0)
-          src, dst = fit(p, bx + s.dx, by + s.dy, bw, bh)
+          src, dst = p.fit.place(p.image.width, p.image.height, bx + s.dx, by + s.dy, bw, bh)
           view(p, src, dst, {s.x0 * @cw, s.y0 * @ch, (s.x1 - s.x0) * @cw, (s.y1 - s.y0) * @ch})
         else
-          src, dst = fit(p, bx, by, bw, bh)
+          src, dst = p.fit.place(p.image.width, p.image.height, bx, by, bw, bh)
           runs(idx, c0, r0, c1, r1) { |clip| view(p, src, dst, clip) }
         end
-      end
-    end
-
-    # The source and destination rectangles of picture *p* in the block of
-    # *bw* x *bh* pixels at *bx*, *by*.
-    private def fit(p : Picture, bx : Int32, by : Int32, bw : Int32,
-                    bh : Int32) : { {Int32, Int32, Int32, Int32}, {Int32, Int32, Int32, Int32} }
-      iw = p.image.width
-      ih = p.image.height
-      whole = {0, 0, iw, ih}
-      case p.fit
-      in .stretch?
-        {whole, {bx, by, bw, bh}}
-      in .contain?
-        s = Math.min(bw / iw, bh / ih)
-        w = Math.max((iw * s).round.to_i, 1)
-        h = Math.max((ih * s).round.to_i, 1)
-        {whole, {bx + (bw - w) // 2, by + (bh - h) // 2, w, h}}
-      in .cover?
-        s = Math.max(bw / iw, bh / ih)
-        sw = (bw / s).round.to_i.clamp(1, iw)
-        sh = (bh / s).round.to_i.clamp(1, ih)
-        { {(iw - sw) // 2, (ih - sh) // 2, sw, sh}, {bx, by, bw, bh} }
       end
     end
 
