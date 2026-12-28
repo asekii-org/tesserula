@@ -68,9 +68,12 @@ module Tesserula::Grid
         cols = @screen.cols
         @builder.vectors = @screen.vectors
         @screen.rows.times do |y|
-          line = @screen.inks[y * cols, cols]
           bigs = row_bigs(y)
-          next unless line != @prev[y * cols, cols] || bigs != @prev_bigs[y] || @scene.force[y]
+          redraw = @scene.force[y] || bigs != @prev_bigs[y]
+          next unless redraw || @screen.changed[y]
+          @screen.changed[y] = false
+          line = @screen.inks[y * cols, cols]
+          next unless redraw || line != @prev[y * cols, cols]
           @builder.build_row(y, line, bigs)
           @prev[y * cols, cols].copy_from(line)
           @prev_bigs[y] = bigs

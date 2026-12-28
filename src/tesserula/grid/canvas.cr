@@ -55,11 +55,14 @@ module Tesserula::Grid
   record Shift, x : Int32, y : Int32, w : Int32, h : Int32, dx : Int32, dy : Int32, edge : Array(Cell)
 
   # :nodoc:
-  # The cells, big texts and pictures a region keeps between paints.
+  # The cells, big texts and pictures a region keeps between paints. Cells are
+  # written through `#row`, `#set`, `#fill` and `#clear`, which stamp the rows
+  # they touch, so `Screen` takes only those again.
   class Canvas
     getter cols : Int32
     getter rows : Int32
-    getter cells : Slice(Cell)
+    # The number of the last write to the cells.
+    getter stamp = 0_u64
     getter blocks = [] of BigText
     getter pictures = [] of Picture
     # Rectangles drawn moved by part of a cell, at most four per surface.
@@ -67,8 +70,38 @@ module Tesserula::Grid
     # The cell new and cleared cells take.
     property blank = Cell.new
 
+    @cells : Slice(Cell)
+    # The write that touched each row last.
+    @stamps : Slice(UInt64)
+
     def initialize(@cols : Int32, @rows : Int32)
       @cells = Slice(Cell).new(Math.max(@cols * @rows, 0), Cell.new)
+      @stamps = Slice(UInt64).new(Math.max(@rows, 0), 0_u64)
+      touch_all
+    end
+
+    # The cells of all rows, to read.
+    def cells : Slice(Cell)
+      Slice.new(@cells.to_unsafe, @cells.size, read_only: true)
+    end
+
+    # The cells of row *y*, to write.
+    def row(y : Int32) : Slice(Cell)
+      touch(y)
+      @cells[y * @cols, @cols]
+    end
+
+    # Whether row *y* was written after write *stamp*.
+    def written?(y : Int32, stamp : UInt64) : Bool
+      0 <= y < @rows && @stamps[y] > stamp
+    end
+
+    private def touch(y : Int32) : Nil
+      @stamps[y] = (@stamp += 1)
+    end
+
+    private def touch_all : Nil
+      @stamps.fill(@stamp += 1)
     end
 
     # Keeps the cells that still fit; new cells are blank.
@@ -86,6 +119,8 @@ module Tesserula::Grid
       @cells = fresh
       @cols = cols
       @rows = rows
+      @stamps = Slice(UInt64).new(rows, 0_u64)
+      touch_all
       @blocks.reject! { |b| b.drawn[2] > cols || b.drawn[3] > rows }
       @pictures.reject! { |p| p.x + p.cols > cols || p.y + p.rows > rows }
       @shifts.reject! { |s| s.x + s.w > cols || s.y + s.h > rows }
@@ -98,6 +133,7 @@ module Tesserula::Grid
     # Sets cell *x*, *y*, blanking the other half of a wide cell it breaks.
     def set(x : Int32, y : Int32, cell : Cell) : Nil
       return unless 0 <= x < @cols && 0 <= y < @rows
+      touch(y)
       i = y * @cols + x
       old = @cells[i]
       if old.wide == 1 && x + 1 < @cols && cell.wide != 1
@@ -119,12 +155,19 @@ module Tesserula::Grid
     def restyle(map : Slice(UInt16)) : Nil
       @blank = @blank.copy_with(style: map[@blank.style])
       @cells.map! { |c| c.copy_with(style: map[c.style]) }
+      touch_all
       @blocks.map! { |b| b.copy_with(style: map[b.style]) }
+    end
+
+    # Fills every cell with *cell*.
+    def fill(cell : Cell) : Nil
+      @cells.fill(cell)
+      touch_all
     end
 
     # Fills every cell with *cell* and drops the big texts and pictures.
     def clear(cell : Cell) : Nil
-      @cells.fill(cell)
+      fill(cell)
       @blocks.clear
       @pictures.clear
     end

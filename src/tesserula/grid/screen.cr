@@ -4,7 +4,9 @@ module Tesserula::Grid
   # Holds every visible region's cells, clipped to its ancestors, as
   # resolved `Render::Ink`, the big texts with the rows they may draw on,
   # the images, the regions drawn scrolled by part of a row and the focused
-  # region's cursor.
+  # region's cursor. Rows are flattened again only when their cells were
+  # written since the last time, or the regions, the theme or the styles
+  # changed.
   class Screen
     alias Ink = Render::Ink
 
@@ -29,9 +31,17 @@ module Tesserula::Grid
     record Slide, x0 : Int32, y0 : Int32, x1 : Int32, y1 : Int32, dx : Int32, dy : Int32,
       edge : Array(Slice(Ink))
 
+    # Where a drawn region shows: cells *x0*...*x1*, *y0*...*y1* take those of
+    # its canvas *dx*, *dy* further, *blank* outside the canvas's *cols* x
+    # *rows*. *glyphs*: it has vector glyphs of its own.
+    private record Spot, region : Region, x0 : Int32, y0 : Int32, x1 : Int32, y1 : Int32, dx : Int32, dy : Int32,
+      cols : Int32, rows : Int32, blank : Cell, glyphs : Bool
+
     getter cols = 0
     getter rows = 0
     getter inks = Slice(Ink).empty
+    # The rows flattened again since the pane drawing them reset their flag.
+    getter changed = Slice(Bool).empty
     getter bigs = [] of Big
     getter caret : Caret? = nil
     # The hollow cursors of regions without the focus that keep theirs
@@ -49,6 +59,15 @@ module Tesserula::Grid
     # The index in `@drawn` of the region each cell shows (-1: none).
     @owners = Slice(Int32).empty
     @drawn = [] of Region
+    # Where they show, now and in the last frame, and the last write to each
+    # one's canvas that `@inks` has.
+    @spots = [] of Spot
+    @last_spots = [] of Spot
+    @seen = [] of UInt64
+    # Whether all rows are flattened next.
+    @whole = true
+    # The row whose ink holds a solid cursor.
+    @solid : Int32? = nil
     # Each drawn region's clip rectangle.
     @clips = [] of {Int32, Int32, Int32, Int32}
     # The drawn region of each slide.
@@ -81,21 +100,25 @@ module Tesserula::Grid
         @theme = theme
         @generation = styles.generation
         @looks.clear
+        @whole = true
       end
       (@looks.size...styles.size).each { |id| @looks << styles[id.to_u16].cell(theme) }
       @cw = cw
       @ch = ch
-      @clear = clear == 0 ? 0_u32 : clear | 0xff000000_u32
+      clear |= 0xff000000_u32 unless clear == 0
+      @whole = true unless clear == @clear
+      @clear = clear
       @ox = top.screen_x
       @oy = top.screen_y
-      @inks.fill(Ink.new)
-      @owners.fill(-1)
+      @spots, @last_spots = @last_spots, @spots
+      @spots.clear
       {@bigs, @slides, @views, @drawn, @clips, @slid, @candidates, @moves, @pictures, @vectors}.each(&.clear)
       @caret = nil
       @cursor = nil
       @idle.clear
       @idle_carets.clear
-      draw(top, 0, 0, @cols, @rows)
+      place(top, 0, 0, @cols, @rows)
+      flatten
       @bigs.reject! { |big| covered?(big) }
       slide
       show_pictures
@@ -108,9 +131,49 @@ module Tesserula::Grid
       @rows = rows
       @inks = Slice(Ink).new(cols * rows, Ink.new)
       @owners = Slice(Int32).new(cols * rows, -1)
+      @changed = Slice(Bool).new(rows, true)
+      @whole = true
     end
 
-    private def draw(r : Region, x0 : Int32, y0 : Int32, x1 : Int32, y1 : Int32) : Nil
+    # Flattens the rows that may show other cells than in the last frame.
+    private def flatten : Nil
+      whole = @whole || @spots != @last_spots || @spots.any?(&.glyphs)
+      @rows.times { |y| flatten(y) if whole || y == @solid || written?(y) }
+      @whole = false
+      @solid = nil
+      @seen.clear
+      @spots.each { |s| @seen << s.region.canvas.stamp }
+    end
+
+    # Whether a region showing on row *y* had the cells there written since the
+    # last frame, whose regions are those of this one.
+    private def written?(y : Int32) : Bool
+      @spots.each_with_index do |s, i|
+        return true if s.y0 <= y < s.y1 && s.region.canvas.written?(y + s.dy, @seen[i])
+      end
+      false
+    end
+
+    private def flatten(y : Int32) : Nil
+      inks = @inks[y * @cols, @cols]
+      owners = @owners[y * @cols, @cols]
+      inks.fill(Ink.new)
+      owners.fill(-1)
+      @spots.each_with_index do |s, idx|
+        next unless s.y0 <= y < s.y1
+        canvas = s.region.canvas
+        glyphs = s.region.glyphs if s.glyphs
+        (s.x0...s.x1).each do |x|
+          inks[x] = ink(cell(canvas, x + s.dx, y + s.dy, x == s.x0, x == s.x1 - 1), glyphs)
+        end
+        owners[s.x0, s.x1 - s.x0].fill(idx)
+      end
+      @changed[y] = true
+    end
+
+    # Lists what region *r* and its children show in cells *x0*...*x1*,
+    # *y0*...*y1*, bottom first.
+    private def place(r : Region, x0 : Int32, y0 : Int32, x1 : Int32, y1 : Int32) : Nil
       return unless r.visible?
       r.shown_lift = 0.0
       sx = r.screen_x - @ox
@@ -124,16 +187,10 @@ module Tesserula::Grid
       @drawn << r
       @clips << {x0, y0, x1, y1}
       canvas = r.canvas
-      glyphs = r.glyphs
       dx = r.scroll_x - sx
       dy = r.scroll_y - sy
-      (y0...y1).each do |row|
-        base = row * @cols
-        (x0...x1).each do |col|
-          @inks[base + col] = ink(cell(canvas, col + dx, row + dy, col == x0, col == x1 - 1), glyphs)
-          @owners[base + col] = idx
-        end
-      end
+      @spots << Spot.new(r, x0, y0, x1, y1, dx, dy, canvas.cols, canvas.rows, canvas.blank,
+        r.glyphs.try(&.empty?) == false)
       canvas.blocks.each do |b|
         bx = b.x - dx
         by = b.y - dy
@@ -158,7 +215,7 @@ module Tesserula::Grid
           @idle << {idx, c.copy_with(x: c.x - dx, y: c.y - dy, shape: CursorShape::Block)}
         end
       end
-      r.each_child { |c| draw(c, x0, y0, x1, y1) }
+      r.each_child { |c| place(c, x0, y0, x1, y1) }
     end
 
     # Whether a region drawn later covers a cell of *big* that its own region
@@ -341,6 +398,8 @@ module Tesserula::Grid
       text = g.bg == 0 ? theme.background_rgba | 0xff000000_u32 : g.bg
       text = g.fg if alike?(text, block) && !alike?(g.fg, block)
       cursor.text_color.try { |color| text = theme.rgba(color) }
+      @solid = y
+      @changed[y] = true
       @inks[i] = g.copy_with(fg: text, bg: block, attr: g.attr & ~Attr::Invisible)
     end
 
