@@ -34,7 +34,7 @@ dependencies:
 development_dependencies:
   poltergeist:
     github: asekii-org/poltergeist
-    version: "~> 0.8"
+    version: "~> 0.8.4"
 
 libraries:
   freetype2: ">= 26.0"
